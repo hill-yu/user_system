@@ -10,6 +10,7 @@ class OverviewReportRow(BaseModel):
     account_count: int
     site_count: int
     link_count: int
+    requests: int
     responses_served: int
     impressions: int
     clicks: int
@@ -17,6 +18,7 @@ class OverviewReportRow(BaseModel):
     ecpm: Decimal
     share_revenue: Decimal
     currency: str = "USD"
+    timezone: str = "UTC"
 
 
 class AccountDailyReportRow(BaseModel):
@@ -24,6 +26,7 @@ class AccountDailyReportRow(BaseModel):
     external_account_key: str
     account_name: str
     report_date: date
+    requests: int
     responses_served: int
     impressions: int
     clicks: int
@@ -41,6 +44,23 @@ class SiteDailyReportRow(BaseModel):
     node_account_key: str
     site_name: str
     report_date: date
+    requests: int
+    responses_served: int
+    impressions: int
+    clicks: int
+    revenue: Decimal
+    ecpm: Decimal
+    share_revenue: Decimal
+    currency: str = "USD"
+
+
+class AppPackageDailyReportRow(BaseModel):
+    app_package_id: int
+    app_package_name: str
+    app_package_code: str
+    report_date: date
+    site_count: int
+    requests: int
     responses_served: int
     impressions: int
     clicks: int
@@ -72,10 +92,17 @@ class LinkDailyReportRow(BaseModel):
 
 class AccountDailyReportListResponse(BaseModel):
     items: list[AccountDailyReportRow]
+    timezone: str = "UTC"
 
 
 class SiteDailyReportListResponse(BaseModel):
     items: list[SiteDailyReportRow]
+    timezone: str = "UTC"
+
+
+class AppPackageDailyReportListResponse(BaseModel):
+    items: list[AppPackageDailyReportRow]
+    timezone: str = "UTC"
 
 
 class LinkDailyReportListResponse(BaseModel):

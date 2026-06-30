@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import type {
+  AppPackageResource,
   ManagedAccountResource,
   ManagedNodeResource,
   ManagedSiteResource,
@@ -67,6 +68,7 @@ function buildSavePayload(current: PermissionBundleResponse, sites: ManagedSiteR
   return {
     account_permissions: current.account_permissions.map((accountId) => ({ account_id: accountId })),
     node_permissions: current.node_permissions.map((nodeId) => ({ node_id: nodeId })),
+    app_package_permissions: current.app_package_permissions.map((appPackageId) => ({ app_package_id: appPackageId })),
     site_permissions: current.site_permission_rows
       .filter((item) => selectedSiteIds.has(item.site_id))
       .map((item) => ({
@@ -86,6 +88,7 @@ export function PermissionsPage() {
   const [accounts, setAccounts] = useState<ManagedAccountResource[]>([]);
   const [nodes, setNodes] = useState<ManagedNodeResource[]>([]);
   const [sites, setSites] = useState<ManagedSiteResource[]>([]);
+  const [appPackages, setAppPackages] = useState<AppPackageResource[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -107,6 +110,7 @@ export function PermissionsPage() {
         setAccounts(resourcesResult.accounts);
         setNodes(resourcesResult.nodes);
         setSites(resourcesResult.sites);
+        setAppPackages(resourcesResult.app_packages);
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : "Failed to load permission resources");
@@ -353,6 +357,24 @@ export function PermissionsPage() {
                         onChange={() => handleScopeToggle("node_permissions", node.id)}
                       />
                       <span>#{node.id} {node.node_name}</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="scope-card">
+                  <h3>App Packages</h3>
+                  {appPackages.map((appPackage) => (
+                    <label key={appPackage.id} className="checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={permissions.app_package_permissions.includes(appPackage.id)}
+                        onChange={() =>
+                          setPermissions({
+                            ...permissions,
+                            app_package_permissions: toggleId(permissions.app_package_permissions, appPackage.id),
+                          })
+                        }
+                      />
+                      <span>#{appPackage.id} {appPackage.package_name}</span>
                     </label>
                   ))}
                 </div>

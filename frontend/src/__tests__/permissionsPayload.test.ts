@@ -7,6 +7,11 @@ describe("permissions save payload", () => {
     expect(permissionsPageSource).toContain(".filter((item) => selectedSiteIds.has(item.site_id))");
   });
 
+  it("submits app package permissions alongside scope selections", () => {
+    expect(permissionsPageSource).toContain("app_package_permissions: current.app_package_permissions.map((appPackageId) => ({ app_package_id: appPackageId }))");
+    expect(permissionsPageSource).toContain("<h3>App Packages</h3>");
+  });
+
   it("prunes hidden site selections after account or node scope changes", () => {
     expect(permissionsPageSource).toContain("function pruneSiteSelections(");
     expect(permissionsPageSource).toContain("site_permissions: permissions.site_permissions.filter((siteId) => allowedSiteIds.has(siteId))");

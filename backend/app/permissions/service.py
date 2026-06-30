@@ -5,6 +5,7 @@ from decimal import Decimal
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.app_packages.service import assign_app_package_permissions, get_effective_app_package_ids
 from app.audit.service import record_audit_log
 from app.models.managed_account import ManagedAccount
 from app.models.managed_link import ManagedLink
@@ -12,6 +13,7 @@ from app.models.managed_node import ManagedNode
 from app.models.managed_site import ManagedSite
 from app.models.user import User
 from app.models.user_account_permission import UserAccountPermission
+from app.models.user_app_package_permission import UserAppPackagePermission
 from app.models.user_link_permission import UserLinkPermission
 from app.models.user_node_permission import UserNodePermission
 from app.models.user_site_permission import UserSitePermission
@@ -509,6 +511,10 @@ def get_permissions(db: Session, *, actor: User, user_id: int) -> schemas.Permis
         node_permissions=[
             row.node_id for row in db.query(UserNodePermission).filter(UserNodePermission.user_id == target_user.id).all()
         ],
+        app_package_permissions=[
+            row.app_package_id
+            for row in db.query(UserAppPackagePermission).filter(UserAppPackagePermission.user_id == target_user.id).all()
+        ],
         site_permissions=[
             row.site_id for row in db.query(UserSitePermission).filter(UserSitePermission.user_id == target_user.id).all()
         ],
@@ -544,6 +550,13 @@ def update_permissions(
         )
         _replace_node_permissions(
             db, target_user_id=target_user.id, node_ids=[item.node_id for item in payload.node_permissions]
+        )
+    if payload.app_package_permissions is not None:
+        assign_app_package_permissions(
+            db,
+            actor=actor,
+            target_user_id=target_user.id,
+            app_package_ids=[item.app_package_id for item in payload.app_package_permissions],
         )
     if payload.site_permissions is not None:
         _validate_scope_assignment_within_parent(

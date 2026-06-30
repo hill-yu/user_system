@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -11,15 +11,20 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import models as _models  # noqa: F401
 from app.database import Base, get_db
+from app.models.app_package import AppPackage
+from app.models.app_package_site_binding import AppPackageSiteBinding
 from app.models.managed_account import ManagedAccount
 from app.models.managed_link import ManagedLink
 from app.models.managed_node import ManagedNode
 from app.models.managed_site import ManagedSite
 from app.main import create_app
 from app.models.account_daily_report import AccountDailyReport
+from app.models.account_hourly_report import AccountHourlyReport
 from app.models.link_daily_report import LinkDailyReport
 from app.models.site_daily_report import SiteDailyReport
+from app.models.site_hourly_report import SiteHourlyReport
 from app.models.user import User
+from app.models.user_app_package_permission import UserAppPackagePermission
 from app.models.user_link_permission import UserLinkPermission
 from app.models.user_site_permission import UserSitePermission
 
@@ -264,6 +269,79 @@ def seeded_linkless_resources(db_session: Session) -> dict[str, object]:
 
 
 @pytest.fixture()
+def seeded_app_packages(
+    db_session: Session,
+    seeded_resources: dict[str, object],
+    seeded_secondary_resources: dict[str, object],
+) -> dict[str, object]:
+    package_a = AppPackage(package_name="Package A", package_code="pkg-a", status="active", is_active=True)
+    package_b = AppPackage(package_name="Package B", package_code="pkg-b", status="active", is_active=True)
+    db_session.add_all([package_a, package_b])
+    db_session.commit()
+    db_session.refresh(package_a)
+    db_session.refresh(package_b)
+
+    binding_a = AppPackageSiteBinding(
+        app_package_id=package_a.id,
+        site_id=seeded_resources["site"].id,
+        effective_start_date=date(2026, 5, 1),
+        effective_end_date=None,
+        status="active",
+    )
+    binding_b = AppPackageSiteBinding(
+        app_package_id=package_b.id,
+        site_id=seeded_secondary_resources["site"].id,
+        effective_start_date=date(2026, 5, 1),
+        effective_end_date=None,
+        status="active",
+    )
+    db_session.add_all([binding_a, binding_b])
+    db_session.commit()
+    db_session.refresh(binding_a)
+    db_session.refresh(binding_b)
+
+    return {
+        "package_a": package_a,
+        "package_b": package_b,
+        "binding_a": binding_a,
+        "binding_b": binding_b,
+    }
+
+
+@pytest.fixture()
+def seeded_admin_app_package_permission(
+    db_session: Session,
+    seeded_admin_user: User,
+    seeded_app_packages: dict[str, object],
+) -> UserAppPackagePermission:
+    permission = UserAppPackagePermission(
+        user_id=seeded_admin_user.id,
+        app_package_id=seeded_app_packages["package_a"].id,
+    )
+    db_session.add(permission)
+    db_session.commit()
+    db_session.refresh(permission)
+    return permission
+
+
+@pytest.fixture()
+def seeded_viewer_app_package_permission(
+    db_session: Session,
+    seeded_viewer_user: User,
+    seeded_admin_app_package_permission: UserAppPackagePermission,
+    seeded_app_packages: dict[str, object],
+) -> UserAppPackagePermission:
+    permission = UserAppPackagePermission(
+        user_id=seeded_viewer_user.id,
+        app_package_id=seeded_app_packages["package_a"].id,
+    )
+    db_session.add(permission)
+    db_session.commit()
+    db_session.refresh(permission)
+    return permission
+
+
+@pytest.fixture()
 def seeded_admin_scope(db_session: Session, seeded_admin_user: User, seeded_resources: dict[str, object]) -> UserLinkPermission:
     permission = UserLinkPermission(
         user_id=seeded_admin_user.id,
@@ -348,6 +426,26 @@ def seeded_report_rows(db_session: Session, seeded_resources: dict[str, object])
         AccountDailyReport(
             account_id=account.id,
             report_date=date(2026, 5, 14),
+            requests=180,
+            responses_served=150,
+            impressions=1500,
+            clicks=15,
+            revenue="150.000000",
+            ecpm="100.000000",
+            source_run_id=700,
+        )
+    )
+    db_session.add(
+        AccountHourlyReport(
+            account_id=account.id,
+            report_time_utc=datetime(2026, 5, 14, 0, 0, tzinfo=timezone.utc),
+            source_timezone="UTC",
+            currency="USD",
+            ad_country_code="US",
+            ad_country_name="United States",
+            ad_slot_id="slot-a",
+            ad_slot_name="Slot A",
+            requests=180,
             responses_served=150,
             impressions=1500,
             clicks=15,
@@ -362,6 +460,28 @@ def seeded_report_rows(db_session: Session, seeded_resources: dict[str, object])
             node_id=node.id,
             site_id=site.id,
             report_date=date(2026, 5, 14),
+            requests=180,
+            responses_served=150,
+            impressions=1500,
+            clicks=15,
+            revenue="150.000000",
+            ecpm="100.000000",
+            source_run_id=700,
+        )
+    )
+    db_session.add(
+        SiteHourlyReport(
+            account_id=account.id,
+            node_id=node.id,
+            site_id=site.id,
+            report_time_utc=datetime(2026, 5, 14, 0, 0, tzinfo=timezone.utc),
+            source_timezone="UTC",
+            currency="USD",
+            ad_country_code="US",
+            ad_country_name="United States",
+            ad_slot_id="slot-a",
+            ad_slot_name="Slot A",
+            requests=180,
             responses_served=150,
             impressions=1500,
             clicks=15,
@@ -404,6 +524,164 @@ def seeded_report_rows(db_session: Session, seeded_resources: dict[str, object])
 
 
 @pytest.fixture()
+def seeded_timezone_hourly_rows(db_session: Session, seeded_resources: dict[str, object]) -> None:
+    account = seeded_resources["account"]
+    node = seeded_resources["node"]
+    site = seeded_resources["site"]
+    account.default_display_timezone = "America/Los_Angeles"
+    db_session.add(account)
+    db_session.add_all(
+        [
+            AccountHourlyReport(
+                account_id=account.id,
+                report_time_utc=datetime(2026, 5, 13, 6, 0, tzinfo=timezone.utc),
+                source_timezone="UTC",
+                currency="USD",
+                ad_country_code="US",
+                ad_country_name="United States",
+                ad_slot_id="slot-0",
+                ad_slot_name="Slot 0",
+                requests=0,
+                responses_served=0,
+                impressions=0,
+                clicks=0,
+                revenue="0.000000",
+                ecpm="0.000000",
+                source_run_id=799,
+            ),
+            AccountHourlyReport(
+                account_id=account.id,
+                report_time_utc=datetime(2026, 5, 14, 6, 0, tzinfo=timezone.utc),
+                source_timezone="UTC",
+                currency="USD",
+                ad_country_code="US",
+                ad_country_name="United States",
+                ad_slot_id="slot-1",
+                ad_slot_name="Slot 1",
+                requests=12,
+                responses_served=10,
+                impressions=100,
+                clicks=1,
+                revenue="12.000000",
+                ecpm="120.000000",
+                source_run_id=800,
+            ),
+            AccountHourlyReport(
+                account_id=account.id,
+                report_time_utc=datetime(2026, 5, 14, 8, 0, tzinfo=timezone.utc),
+                source_timezone="UTC",
+                currency="USD",
+                ad_country_code="US",
+                ad_country_name="United States",
+                ad_slot_id="slot-1",
+                ad_slot_name="Slot 1",
+                requests=24,
+                responses_served=20,
+                impressions=200,
+                clicks=2,
+                revenue="30.000000",
+                ecpm="150.000000",
+                source_run_id=800,
+            ),
+            AccountHourlyReport(
+                account_id=account.id,
+                report_time_utc=datetime(2026, 5, 15, 8, 0, tzinfo=timezone.utc),
+                source_timezone="UTC",
+                currency="USD",
+                ad_country_code="US",
+                ad_country_name="United States",
+                ad_slot_id="slot-2",
+                ad_slot_name="Slot 2",
+                requests=0,
+                responses_served=0,
+                impressions=0,
+                clicks=0,
+                revenue="0.000000",
+                ecpm="0.000000",
+                source_run_id=801,
+            ),
+            SiteHourlyReport(
+                account_id=account.id,
+                node_id=node.id,
+                site_id=site.id,
+                report_time_utc=datetime(2026, 5, 13, 6, 0, tzinfo=timezone.utc),
+                source_timezone="UTC",
+                currency="USD",
+                ad_country_code="US",
+                ad_country_name="United States",
+                ad_slot_id="slot-0",
+                ad_slot_name="Slot 0",
+                requests=0,
+                responses_served=0,
+                impressions=0,
+                clicks=0,
+                revenue="0.000000",
+                ecpm="0.000000",
+                source_run_id=799,
+            ),
+            SiteHourlyReport(
+                account_id=account.id,
+                node_id=node.id,
+                site_id=site.id,
+                report_time_utc=datetime(2026, 5, 14, 6, 0, tzinfo=timezone.utc),
+                source_timezone="UTC",
+                currency="USD",
+                ad_country_code="US",
+                ad_country_name="United States",
+                ad_slot_id="slot-1",
+                ad_slot_name="Slot 1",
+                requests=12,
+                responses_served=10,
+                impressions=100,
+                clicks=1,
+                revenue="12.000000",
+                ecpm="120.000000",
+                source_run_id=800,
+            ),
+            SiteHourlyReport(
+                account_id=account.id,
+                node_id=node.id,
+                site_id=site.id,
+                report_time_utc=datetime(2026, 5, 14, 8, 0, tzinfo=timezone.utc),
+                source_timezone="UTC",
+                currency="USD",
+                ad_country_code="US",
+                ad_country_name="United States",
+                ad_slot_id="slot-1",
+                ad_slot_name="Slot 1",
+                requests=24,
+                responses_served=20,
+                impressions=200,
+                clicks=2,
+                revenue="30.000000",
+                ecpm="150.000000",
+                source_run_id=800,
+            ),
+            SiteHourlyReport(
+                account_id=account.id,
+                node_id=node.id,
+                site_id=site.id,
+                report_time_utc=datetime(2026, 5, 15, 8, 0, tzinfo=timezone.utc),
+                source_timezone="UTC",
+                currency="USD",
+                ad_country_code="US",
+                ad_country_name="United States",
+                ad_slot_id="slot-2",
+                ad_slot_name="Slot 2",
+                requests=0,
+                responses_served=0,
+                impressions=0,
+                clicks=0,
+                revenue="0.000000",
+                ecpm="0.000000",
+                source_run_id=801,
+            ),
+        ]
+    )
+    db_session.commit()
+
+
+@pytest.fixture()
 def seeded_scope_only_report_rows(db_session: Session, seeded_linkless_resources: dict[str, object]) -> None:
     account = seeded_linkless_resources["account"]
     node = seeded_linkless_resources["node"]
@@ -413,6 +691,7 @@ def seeded_scope_only_report_rows(db_session: Session, seeded_linkless_resources
         AccountDailyReport(
             account_id=account.id,
             report_date=date(2026, 5, 15),
+            requests=96,
             responses_served=80,
             impressions=800,
             clicks=8,
@@ -427,6 +706,7 @@ def seeded_scope_only_report_rows(db_session: Session, seeded_linkless_resources
             node_id=node.id,
             site_id=site.id,
             report_date=date(2026, 5, 15),
+            requests=96,
             responses_served=80,
             impressions=800,
             clicks=8,

@@ -71,6 +71,10 @@ export interface NodePermissionUpdate {
   node_id: number;
 }
 
+export interface AppPackagePermissionUpdate {
+  app_package_id: number;
+}
+
 export interface SitePermissionUpdate {
   site_id: number;
   can_view: boolean;
@@ -88,6 +92,7 @@ export interface LinkPermissionUpdate {
 export interface PermissionUpdateRequest {
   account_permissions?: AccountPermissionUpdate[];
   node_permissions?: NodePermissionUpdate[];
+  app_package_permissions?: AppPackagePermissionUpdate[];
   site_permissions?: SitePermissionUpdate[];
   link_permissions?: LinkPermissionUpdate[];
 }
@@ -127,6 +132,7 @@ export interface SitePermissionResponse {
 export interface PermissionBundleResponse {
   account_permissions: number[];
   node_permissions: number[];
+  app_package_permissions: number[];
   site_permissions: number[];
   site_permission_rows: SitePermissionResponse[];
   link_permissions: LinkPermissionResponse[];
@@ -139,6 +145,8 @@ export interface ManagedAccountResource {
   network_code: string | null;
   status: string;
   currency: string;
+  display_currency: string;
+  default_display_timezone: string;
   created_at: string;
   updated_at: string;
 }
@@ -160,6 +168,19 @@ export interface ManagedSiteResource {
   node_id: number;
   site_name: string;
   status: string;
+  current_app_package_id: number | null;
+  current_app_package_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AppPackageResource {
+  id: number;
+  package_name: string;
+  package_code: string;
+  status: string;
+  is_active: boolean;
+  notes: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -182,10 +203,12 @@ export interface ResourceBundleResponse {
   nodes: ManagedNodeResource[];
   sites: ManagedSiteResource[];
   links: ManagedLinkResource[];
+  app_packages: AppPackageResource[];
 }
 
 export interface AccountCurrencyUpdateRequest {
-  currency: string;
+  currency?: string;
+  display_currency?: string;
 }
 
 /* ---------- Sync ---------- */
@@ -195,53 +218,6 @@ export interface SyncRunRequest {
   end_date: string;
   sync_resources: boolean;
   sync_reports: boolean;
-}
-
-/* ---------- Control Plane OAuth ---------- */
-export interface ControlPlaneOAuthApp {
-  id: number;
-  account_id: number;
-  client_id: string;
-  redirect_uri: string;
-  scopes: string;
-  app_status: string;
-  verification_status: string;
-  authorization_status: string;
-  authorization_requested_at: string | null;
-  authorization_completed_at: string | null;
-  access_token_expires_at: string | null;
-  refresh_token_updated_at: string | null;
-  granted_scopes: string | null;
-  refresh_token_present: boolean;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ControlPlaneOAuthAppListResponse {
-  items: ControlPlaneOAuthApp[];
-}
-
-export interface ControlPlaneAuthorizationUrlResponse {
-  authorization_url: string;
-  state: string;
-  state_expires_at: string;
-}
-
-export interface ControlPlaneOAuthCallbackImportRequest {
-  state: string;
-  code: string;
-  redirect_uri?: string | null;
-  callback_url?: string | null;
-  scope?: string | null;
-  iss?: string | null;
-  downloaded_at?: string | null;
-}
-
-export interface ControlPlaneOAuthCallbackResponse {
-  oauth_app_id: number;
-  account_id: number;
-  authorization_status: string;
-  refresh_token_present: boolean;
 }
 
 export interface SyncJobResponse {
@@ -279,6 +255,7 @@ export interface OverviewReportResponse {
   account_count: number;
   site_count: number;
   link_count: number;
+  requests: number;
   responses_served: number;
   impressions: number;
   clicks: number;
@@ -286,6 +263,7 @@ export interface OverviewReportResponse {
   ecpm: string;
   share_revenue: string;
   currency: string;
+  timezone: string;
 }
 
 export interface AccountDailyReportRow {
@@ -293,6 +271,7 @@ export interface AccountDailyReportRow {
   external_account_key: string;
   account_name: string;
   report_date: string;
+  requests: number;
   responses_served: number;
   impressions: number;
   clicks: number;
@@ -310,6 +289,7 @@ export interface SiteDailyReportRow {
   node_account_key: string;
   site_name: string;
   report_date: string;
+  requests: number;
   responses_served: number;
   impressions: number;
   clicks: number;
@@ -321,10 +301,63 @@ export interface SiteDailyReportRow {
 
 export interface AccountDailyReportListResponse {
   items: AccountDailyReportRow[];
+  timezone: string;
 }
 
 export interface SiteDailyReportListResponse {
   items: SiteDailyReportRow[];
+  timezone: string;
+}
+
+export interface AppPackageDailyReportRow {
+  app_package_id: number;
+  app_package_name: string;
+  app_package_code: string;
+  report_date: string;
+  site_count: number;
+  requests: number;
+  responses_served: number;
+  impressions: number;
+  clicks: number;
+  revenue: string;
+  ecpm: string;
+  share_revenue: string;
+  currency: string;
+}
+
+export interface AppPackageDailyReportListResponse {
+  items: AppPackageDailyReportRow[];
+  timezone: string;
+}
+
+export interface AppPackageCreateRequest {
+  package_name: string;
+  package_code: string;
+  status: string;
+  is_active: boolean;
+  notes?: string | null;
+}
+
+export interface AppPackageBindingResponse {
+  id: number;
+  app_package_id: number;
+  site_id: number;
+  effective_start_date: string;
+  effective_end_date: string | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AppPackageBindingListResponse {
+  items: AppPackageBindingResponse[];
+}
+
+export interface AppPackageBindingCreateRequest {
+  site_id: number;
+  effective_start_date: string;
+  effective_end_date?: string | null;
+  status: string;
 }
 
 /* ---------- Audit ---------- */

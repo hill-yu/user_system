@@ -3,6 +3,11 @@ import type {
   CurrencyInfo,
   AccountDailyReportListResponse,
   AccountCurrencyUpdateRequest,
+  AppPackageBindingCreateRequest,
+  AppPackageBindingListResponse,
+  AppPackageCreateRequest,
+  AppPackageDailyReportListResponse,
+  AppPackageResource,
   AuditLogListResponse,
   AuthUser,
   ChangePasswordRequest,
@@ -167,6 +172,42 @@ export const api = {
   getPermissions: (userId: number) =>
     request<PermissionBundleResponse>(`/api/v1/users/${userId}/permissions`),
   listResources: () => request<ResourceBundleResponse>("/api/v1/resources"),
+  listAppPackages: () => request<{ items: AppPackageResource[] }>("/api/v1/app-packages"),
+  createAppPackage: (payload: AppPackageCreateRequest) =>
+    request<AppPackageResource>("/api/v1/app-packages", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateAppPackage: (appPackageId: number, payload: AppPackageCreateRequest) =>
+    request<AppPackageResource>(`/api/v1/app-packages/${appPackageId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  listAppPackageBindings: (appPackageId?: number | null, siteId?: number | null) =>
+    request<AppPackageBindingListResponse>(
+      `/api/v1/app-packages/bindings?${new URLSearchParams(
+        Object.fromEntries(
+          Object.entries({
+            ...(appPackageId ? { app_package_id: String(appPackageId) } : {}),
+            ...(siteId ? { site_id: String(siteId) } : {}),
+          }).filter(([, value]) => value !== ""),
+        ),
+      )}`,
+    ),
+  createAppPackageBinding: (appPackageId: number, payload: AppPackageBindingCreateRequest) =>
+    request(`/api/v1/app-packages/${appPackageId}/bindings`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateAppPackageBinding: (bindingId: number, payload: Omit<AppPackageBindingCreateRequest, "site_id">) =>
+    request(`/api/v1/app-packages/bindings/${bindingId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteAppPackageBinding: (bindingId: number) =>
+    request<void>(`/api/v1/app-packages/bindings/${bindingId}`, {
+      method: "DELETE",
+    }),
   updateAccountCurrency: (accountId: number, payload: AccountCurrencyUpdateRequest) =>
     request<ManagedAccountResource>(`/api/v1/resources/accounts/${accountId}/currency`, {
       method: "PATCH",
@@ -198,25 +239,60 @@ export const api = {
   getSyncJob: (jobId: number) => request<SyncJobDetailResponse>(`/api/v1/sync/jobs/${jobId}`),
 
   /* Reports */
-  getOverviewReport: (startDate: string, endDate: string) =>
-    request<OverviewReportResponse>(`/api/v1/reports/overview?${buildDateRangeParams(startDate, endDate)}`),
+  getOverviewReport: (
+    startDate: string,
+    endDate: string,
+    displayCurrency?: string | null,
+    timezone?: string | null,
+  ) =>
+    request<OverviewReportResponse>(
+      `/api/v1/reports/overview?${buildDateRangeParams(startDate, endDate, {
+        display_currency: displayCurrency,
+        timezone,
+      })}`,
+    ),
   listAccountDailyReports: (
     startDate: string,
     endDate: string,
     accountId?: number | null,
     displayCurrency?: string | null,
+    timezone?: string | null,
   ) =>
     request<AccountDailyReportListResponse>(
       `/api/v1/reports/account-daily?${buildDateRangeParams(startDate, endDate, {
         account_id: accountId,
         display_currency: displayCurrency,
+        timezone,
       })}`,
     ),
-  listSiteDailyReports: (startDate: string, endDate: string, accountId?: number | null, siteId?: number | null) =>
+  listSiteDailyReports: (
+    startDate: string,
+    endDate: string,
+    accountId?: number | null,
+    siteId?: number | null,
+    displayCurrency?: string | null,
+    timezone?: string | null,
+  ) =>
     request<SiteDailyReportListResponse>(
       `/api/v1/reports/site-daily?${buildDateRangeParams(startDate, endDate, {
         account_id: accountId,
         site_id: siteId,
+        display_currency: displayCurrency,
+        timezone,
+      })}`,
+    ),
+  listAppPackageDailyReports: (
+    startDate: string,
+    endDate: string,
+    appPackageId?: number | null,
+    displayCurrency?: string | null,
+    timezone?: string | null,
+  ) =>
+    request<AppPackageDailyReportListResponse>(
+      `/api/v1/reports/app-package-daily?${buildDateRangeParams(startDate, endDate, {
+        app_package_id: appPackageId,
+        display_currency: displayCurrency,
+        timezone,
       })}`,
     ),
 

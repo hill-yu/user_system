@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from datetime import date
+
+from app.app_packages.service import get_current_site_binding_map, list_app_packages_for_user
+from app.models.app_package import AppPackage
 from sqlalchemy.orm import Session
 
 from app.models.managed_account import ManagedAccount
@@ -28,6 +32,10 @@ def list_sites(db: Session) -> list[ManagedSite]:
 
 def list_links(db: Session) -> list[ManagedLink]:
     return db.query(ManagedLink).order_by(ManagedLink.id.asc()).all()
+
+
+def list_app_packages(db: Session) -> list[AppPackage]:
+    return db.query(AppPackage).order_by(AppPackage.package_name.asc(), AppPackage.id.asc()).all()
 
 
 def list_accounts_for_user(db: Session, *, user: User) -> list[ManagedAccount]:
@@ -178,3 +186,26 @@ def list_links_for_user(db: Session, *, user: User) -> list[ManagedLink]:
         .order_by(ManagedLink.id.asc())
         .all()
     )
+
+
+def list_app_packages_for_resource_user(db: Session, *, user: User) -> list[AppPackage]:
+    return list_app_packages_for_user(db, user=user)
+
+
+def get_current_app_package_by_site_id(db: Session, *, on_date: date | None = None) -> dict[int, AppPackage]:
+    effective_date = on_date or date.today()
+    binding_map = get_current_site_binding_map(db, on_date=effective_date)
+    app_package_ids = {binding.app_package_id for binding in binding_map.values()}
+    if not app_package_ids:
+        return {}
+    packages = {
+        row.id: row
+        for row in db.query(AppPackage)
+        .filter(AppPackage.id.in_(sorted(app_package_ids)))
+        .all()
+    }
+    return {
+        site_id: packages[binding.app_package_id]
+        for site_id, binding in binding_map.items()
+        if binding.app_package_id in packages
+    }

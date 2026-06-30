@@ -44,13 +44,13 @@ export function AppShell() {
             </NavLink>
           )}
           {isSuperUser && (
-            <NavLink to="/sync" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
-              Sync Jobs
+            <NavLink to="/app-packages" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+              App Packages
             </NavLink>
           )}
           {isSuperUser && (
-            <NavLink to="/oauth" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
-              OAuth Setup
+            <NavLink to="/sync" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+              Sync Jobs
             </NavLink>
           )}
           {(isSuperUser || isAdmin) && (
@@ -63,6 +63,9 @@ export function AppShell() {
           </NavLink>
           <NavLink to="/reports/account" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
             Account Reports
+          </NavLink>
+          <NavLink to="/reports/app-package" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+            App Package Reports
           </NavLink>
           <NavLink to="/reports/site" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
             Site Reports

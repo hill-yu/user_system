@@ -27,10 +27,10 @@ describe('api client', () => {
     });
     vi.stubGlobal('fetch', fetchSpy);
 
-    await api.listAccountDailyReports('2026-05-01', '2026-05-02', 7, 'HKD');
+    await api.listAccountDailyReports('2026-05-01', '2026-05-02', 7, 'HKD', 'Asia/Shanghai');
     expect(fetchSpy).toHaveBeenCalledWith(
       expect.stringContaining(
-        '/api/v1/reports/account-daily?start_date=2026-05-01&end_date=2026-05-02&account_id=7&display_currency=HKD',
+        '/api/v1/reports/account-daily?start_date=2026-05-01&end_date=2026-05-02&account_id=7&display_currency=HKD&timezone=Asia%2FShanghai',
       ),
       expect.anything(),
     );
@@ -47,7 +47,7 @@ describe('api client', () => {
     vi.stubGlobal('fetch', fetchSpy);
 
     await api.listAccountDailyReports('2026-05-01', '2026-05-02', 9);
-    await api.listSiteDailyReports('2026-05-01', '2026-05-02', 9, 21);
+    await api.listSiteDailyReports('2026-05-01', '2026-05-02', 9, 21, 'USD', 'UTC');
 
     expect(fetchSpy).toHaveBeenNthCalledWith(
       1,
@@ -56,7 +56,26 @@ describe('api client', () => {
     );
     expect(fetchSpy).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining('/api/v1/reports/site-daily?start_date=2026-05-01&end_date=2026-05-02&account_id=9&site_id=21'),
+      expect.stringContaining('/api/v1/reports/site-daily?start_date=2026-05-01&end_date=2026-05-02&account_id=9&site_id=21&display_currency=USD&timezone=UTC'),
+      expect.anything(),
+    );
+
+    vi.unstubAllGlobals();
+  });
+
+  it('builds correct URL for app package daily reports', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ items: [] }),
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    await api.listAppPackageDailyReports('2026-05-01', '2026-05-02', 3, 'USD', 'UTC');
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining(
+        '/api/v1/reports/app-package-daily?start_date=2026-05-01&end_date=2026-05-02&app_package_id=3&display_currency=USD&timezone=UTC',
+      ),
       expect.anything(),
     );
 

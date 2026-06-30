@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from datetime import date, datetime, timezone
+
 from fastapi.testclient import TestClient
+from app.models.site_daily_report import SiteDailyReport
+from app.models.site_hourly_report import SiteHourlyReport
 from app.models.user_account_permission import UserAccountPermission
 from app.models.user_node_permission import UserNodePermission
 from app.models.user_site_permission import UserSitePermission
@@ -17,6 +21,7 @@ def test_super_user_sees_raw_account_daily_totals(
     assert response.status_code == 200
     item = response.json()["items"][0]
     assert item["account_id"] == seeded_resources["account"].id
+    assert item["requests"] == 180
     assert item["revenue"] == "150.000000"
     assert item["share_revenue"] == "150.000000"
     assert item["currency"] == "USD"
@@ -40,10 +45,33 @@ def test_super_user_account_daily_converts_from_source_currency_to_display_curre
 
     assert response.status_code == 200
     item = response.json()["items"][0]
+    assert item["requests"] == 180
     assert item["revenue"] == "19.120459"
     assert item["share_revenue"] == "19.120459"
     assert item["ecpm"] == "12.746973"
     assert item["currency"] == "USD"
+
+
+def test_account_daily_uses_account_default_display_currency_when_not_provided(
+    client: TestClient,
+    super_headers: dict[str, str],
+    seeded_report_rows,
+    seeded_resources: dict[str, object],
+    db_session,
+) -> None:
+    seeded_resources["account"].currency = "USD"
+    seeded_resources["account"].display_currency = "HKD"
+    db_session.add(seeded_resources["account"])
+    db_session.commit()
+
+    response = client.get(
+        f"/api/v1/reports/account-daily?start_date=2026-05-14&end_date=2026-05-14&account_id={seeded_resources['account'].id}",
+        headers=super_headers,
+    )
+
+    assert response.status_code == 200
+    item = response.json()["items"][0]
+    assert item["currency"] == "HKD"
 
 
 def test_viewer_sees_ratio_adjusted_account_rollup(
@@ -61,6 +89,7 @@ def test_viewer_sees_ratio_adjusted_account_rollup(
     assert response.status_code == 200
     item = response.json()["items"][0]
     assert item["account_id"] == seeded_resources["account"].id
+    assert item["requests"] == 180
     assert item["responses_served"] == 150
     assert item["impressions"] == 1500
     assert item["clicks"] == 15
@@ -89,6 +118,7 @@ def test_viewer_account_daily_converts_adjusted_values_from_source_currency_to_d
 
     assert response.status_code == 200
     item = response.json()["items"][0]
+    assert item["requests"] == 180
     assert item["revenue"] == "16.252390"
     assert item["share_revenue"] == "9.751434"
     assert item["ecpm"] == "10.834927"
@@ -125,6 +155,7 @@ def test_super_user_sees_raw_overview_totals(
     assert payload["account_count"] == 1
     assert payload["site_count"] == 1
     assert payload["link_count"] == 2
+    assert payload["requests"] == 180
     assert payload["responses_served"] == 150
     assert payload["impressions"] == 1500
     assert payload["clicks"] == 15
@@ -150,6 +181,7 @@ def test_viewer_sees_ratio_adjusted_overview_totals(
     assert payload["account_count"] == 1
     assert payload["site_count"] == 1
     assert payload["link_count"] == 0
+    assert payload["requests"] == 180
     assert payload["responses_served"] == 150
     assert payload["impressions"] == 1500
     assert payload["clicks"] == 15
@@ -249,18 +281,21 @@ def test_viewer_with_scope_but_no_links_falls_back_to_scope_reports(
     assert overview.json()["account_count"] == 1
     assert overview.json()["site_count"] == 1
     assert overview.json()["link_count"] == 0
+    assert overview.json()["requests"] == 96
     assert overview.json()["responses_served"] == 80
     assert overview.json()["revenue"] == "88.000000"
 
     assert account_daily.status_code == 200
     assert len(account_daily.json()["items"]) == 1
     assert account_daily.json()["items"][0]["account_id"] == seeded_linkless_resources["account"].id
+    assert account_daily.json()["items"][0]["requests"] == 96
     assert account_daily.json()["items"][0]["revenue"] == "88.000000"
     assert account_daily.json()["items"][0]["currency"] == "USD"
 
     assert site_daily.status_code == 200
     assert len(site_daily.json()["items"]) == 1
     assert site_daily.json()["items"][0]["site_id"] == seeded_linkless_resources["site"].id
+    assert site_daily.json()["items"][0]["requests"] == 96
     assert site_daily.json()["items"][0]["revenue"] == "88.000000"
     assert site_daily.json()["items"][0]["currency"] == "USD"
 
@@ -296,3 +331,121 @@ def test_super_user_can_filter_site_daily_by_account_and_site_id(
     assert len(items) == 1
     assert items[0]["account_id"] == seeded_resources["account"].id
     assert items[0]["site_id"] == seeded_resources["site"].id
+
+
+def test_account_daily_aggregates_hourly_rows_by_requested_timezone(
+    client: TestClient,
+    super_headers: dict[str, str],
+    seeded_timezone_hourly_rows,
+    seeded_resources: dict[str, object],
+) -> None:
+    response = client.get(
+        (
+            f"/api/v1/reports/account-daily?start_date=2026-05-13&end_date=2026-05-14"
+            f"&account_id={seeded_resources['account'].id}&timezone=America/Los_Angeles"
+        ),
+        headers=super_headers,
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["timezone"] == "America/Los_Angeles"
+    assert [item["report_date"] for item in payload["items"]] == ["2026-05-14", "2026-05-13"]
+    assert [item["requests"] for item in payload["items"]] == [24, 12]
+    assert payload["items"][0]["revenue"] == "30.000000"
+    assert payload["items"][1]["revenue"] == "12.000000"
+
+
+def test_super_user_can_view_app_package_daily_reports(
+    client: TestClient,
+    super_headers: dict[str, str],
+    seeded_report_rows,
+    seeded_app_packages: dict[str, object],
+) -> None:
+    response = client.get(
+        "/api/v1/reports/app-package-daily?start_date=2026-05-14&end_date=2026-05-14",
+        headers=super_headers,
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["timezone"] == "UTC"
+    assert payload["items"][0]["app_package_id"] == seeded_app_packages["package_a"].id
+    assert payload["items"][0]["site_count"] == 1
+    assert payload["items"][0]["requests"] == 180
+    assert payload["items"][0]["revenue"] == "150.000000"
+
+
+def test_viewer_app_package_daily_report_uses_app_package_permission_even_without_site_permission(
+    client: TestClient,
+    viewer_headers: dict[str, str],
+    seeded_report_rows,
+    seeded_viewer_app_package_permission,
+    seeded_app_packages: dict[str, object],
+) -> None:
+    response = client.get(
+        "/api/v1/reports/app-package-daily?start_date=2026-05-14&end_date=2026-05-14",
+        headers=viewer_headers,
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert len(payload["items"]) == 1
+    assert payload["items"][0]["app_package_id"] == seeded_app_packages["package_a"].id
+    assert payload["items"][0]["revenue"] == "150.000000"
+
+
+def test_app_package_daily_report_respects_historical_binding_dates(
+    client: TestClient,
+    super_headers: dict[str, str],
+    seeded_app_packages: dict[str, object],
+    seeded_resources: dict[str, object],
+    db_session,
+) -> None:
+    seeded_app_packages["binding_a"].effective_end_date = date(2026, 5, 13)
+    db_session.add(seeded_app_packages["binding_a"])
+    db_session.add(
+        SiteHourlyReport(
+            account_id=seeded_resources["account"].id,
+            node_id=seeded_resources["node"].id,
+            site_id=seeded_resources["site"].id,
+            report_time_utc=datetime(2026, 5, 14, 0, 0, tzinfo=timezone.utc),
+            source_timezone="UTC",
+            currency="USD",
+            ad_country_code="US",
+            ad_country_name="United States",
+            ad_slot_id="slot-z",
+            ad_slot_name="Slot Z",
+            requests=10,
+            responses_served=8,
+            impressions=80,
+            clicks=1,
+            revenue="9.000000",
+            ecpm="112.500000",
+            source_run_id=900,
+        )
+    )
+    db_session.add(
+        SiteDailyReport(
+            account_id=seeded_resources["account"].id,
+            node_id=seeded_resources["node"].id,
+            site_id=seeded_resources["site"].id,
+            report_date=date(2026, 5, 14),
+            requests=10,
+            responses_served=8,
+            impressions=80,
+            clicks=1,
+            revenue="9.000000",
+            ecpm="112.500000",
+            source_run_id=900,
+        )
+    )
+    db_session.commit()
+
+    response = client.get(
+        "/api/v1/reports/app-package-daily?start_date=2026-05-14&end_date=2026-05-14",
+        headers=super_headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["items"] == []

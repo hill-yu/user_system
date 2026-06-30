@@ -3,6 +3,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.app_packages.router import router as app_packages_router
 from app.audit.router import router as audit_router
 from app.auth.router import router as auth_router
 from app.config import get_settings
@@ -19,6 +20,12 @@ def create_app() -> FastAPI:
     application.add_middleware(
         CORSMiddleware,
         allow_origins=["http://127.0.0.1:4174","http://localhost:4174",
+            "http://127.0.0.1:4176",
+            "http://localhost:4176",
+            "http://127.0.0.1:5175",
+            "http://localhost:5175",
+            "http://127.0.0.1:5174",
+            "http://localhost:5174",
             "http://127.0.0.1:4173",
             "http://localhost:4173",
         ],
@@ -32,6 +39,7 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     application.include_router(audit_router)
+    application.include_router(app_packages_router)
     application.include_router(auth_router)
     application.include_router(permissions_router)
     application.include_router(reports_router)

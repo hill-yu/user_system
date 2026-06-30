@@ -14,6 +14,10 @@ class NodePermissionUpdate(BaseModel):
     node_id: int
 
 
+class AppPackagePermissionUpdate(BaseModel):
+    app_package_id: int
+
+
 class SitePermissionUpdate(BaseModel):
     site_id: int
     can_view: bool = True
@@ -99,6 +103,7 @@ class SitePermissionPatchRequest(BaseModel):
 class PermissionUpdateRequest(BaseModel):
     account_permissions: list[AccountPermissionUpdate] | None = None
     node_permissions: list[NodePermissionUpdate] | None = None
+    app_package_permissions: list[AppPackagePermissionUpdate] | None = None
     site_permissions: list[SitePermissionUpdate] | None = None
     link_permissions: list[LinkPermissionUpdate] | None = None
 
@@ -130,6 +135,7 @@ class SitePermissionResponse(BaseModel):
 class PermissionBundleResponse(BaseModel):
     account_permissions: list[int]
     node_permissions: list[int]
+    app_package_permissions: list[int]
     site_permissions: list[int]
     site_permission_rows: list[SitePermissionResponse]
     link_permissions: list[LinkPermissionResponse]

@@ -58,6 +58,29 @@ def test_super_user_can_update_site_permissions_with_ratios(
     assert response.json()["site_permission_rows"][0]["revenue_share_ratio"] == "0.6000"
 
 
+def test_super_user_can_update_app_package_permissions(
+    client: TestClient,
+    super_headers: dict[str, str],
+    seeded_viewer_user,
+    seeded_admin_app_package_permission,
+    seeded_app_packages: dict[str, object],
+) -> None:
+    response = client.put(
+        f"/api/v1/users/{seeded_viewer_user.id}/permissions",
+        headers=super_headers,
+        json={
+            "app_package_permissions": [
+                {
+                    "app_package_id": seeded_app_packages["package_a"].id,
+                }
+            ]
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["app_package_permissions"] == [seeded_app_packages["package_a"].id]
+
+
 def test_admin_cannot_assign_link_outside_scope(
     client: TestClient,
     admin_headers: dict[str, str],
@@ -76,6 +99,25 @@ def test_admin_cannot_assign_link_outside_scope(
                     "settlement_ratio": "1.0000",
                     "revenue_share_ratio": "1.0000",
                 }
+            ]
+        },
+    )
+
+    assert response.status_code == 403
+
+
+def test_admin_cannot_assign_app_package_outside_scope(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    seeded_viewer_user,
+    seeded_app_packages: dict[str, object],
+) -> None:
+    response = client.put(
+        f"/api/v1/users/{seeded_viewer_user.id}/permissions",
+        headers=admin_headers,
+        json={
+            "app_package_permissions": [
+                {"app_package_id": seeded_app_packages["package_a"].id},
             ]
         },
     )

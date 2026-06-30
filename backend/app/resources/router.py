@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import require_roles
+from app.app_packages import schemas as app_package_schemas
 from app.database import get_db
 from app.models.managed_account import ManagedAccount
 from app.models.user import User
@@ -26,12 +27,15 @@ class ManagedAccountRead(BaseModel):
     network_code: str | None
     status: str
     currency: str
+    display_currency: str
+    default_display_timezone: str
     created_at: datetime
     updated_at: datetime
 
 
 class AccountCurrencyUpdateRequest(BaseModel):
-    currency: str
+    currency: str | None = None
+    display_currency: str | None = None
 
 
 class ManagedNodeRead(BaseModel):
@@ -55,6 +59,8 @@ class ManagedSiteRead(BaseModel):
     node_id: int
     site_name: str
     status: str
+    current_app_package_id: int | None = None
+    current_app_package_name: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -79,6 +85,7 @@ class ResourceBundleResponse(BaseModel):
     nodes: list[ManagedNodeRead]
     sites: list[ManagedSiteRead]
     links: list[ManagedLinkRead]
+    app_packages: list[app_package_schemas.AppPackageRead]
 
 
 @router.get("", response_model=ResourceBundleResponse)
@@ -86,11 +93,29 @@ def list_resources(
     current_user: User = Depends(require_roles("super_user", "admin", "viewer")),
     db: Session = Depends(get_db),
 ) -> ResourceBundleResponse:
+    sites = service.list_sites_for_user(db, user=current_user)
+    current_package_map = service.get_current_app_package_by_site_id(db)
     return ResourceBundleResponse(
         accounts=service.list_accounts_for_user(db, user=current_user),
         nodes=service.list_nodes_for_user(db, user=current_user),
-        sites=service.list_sites_for_user(db, user=current_user),
+        sites=[
+            ManagedSiteRead(
+                id=site.id,
+                account_id=site.account_id,
+                node_id=site.node_id,
+                site_name=site.site_name,
+                status=site.status,
+                current_app_package_id=current_package_map.get(site.id).id if current_package_map.get(site.id) else None,
+                current_app_package_name=current_package_map.get(site.id).package_name
+                if current_package_map.get(site.id)
+                else None,
+                created_at=site.created_at,
+                updated_at=site.updated_at,
+            )
+            for site in sites
+        ],
         links=service.list_links_for_user(db, user=current_user),
+        app_packages=service.list_app_packages_for_resource_user(db, user=current_user),
     )
 
 
@@ -147,7 +172,10 @@ def update_account_currency(
     account = db.query(ManagedAccount).filter(ManagedAccount.id == account_id).first()
     if account is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="account not found")
-    account.currency = payload.currency
+    if payload.currency is not None:
+        account.currency = payload.currency.upper()
+    if payload.display_currency is not None:
+        account.display_currency = payload.display_currency.upper()
     db.add(account)
     db.commit()
     db.refresh(account)
