@@ -1,0 +1,14 @@
+[Unit]
+Description=ADX User System Authoritative Daily Report Scan
+After=network-online.target adx-user-system.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/srv/adx-account-isolated-collector/deploy/vps/env/adx-user-system-sync.env
+ExecStart=/bin/bash /srv/adx-account-isolated-collector/deploy/vps/user-system/authoritative-daily-sync.sh
+User=root
+Group=root
+
+[Install]
+WantedBy=multi-user.target

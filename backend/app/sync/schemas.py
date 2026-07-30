@@ -12,6 +12,19 @@ class SyncRunRequest(BaseModel):
     end_date: date
     sync_resources: bool = True
     sync_reports: bool = True
+    node_ids: list[int] | None = None
+    report_scope: Literal["both", "hourly", "daily"] = "both"
+
+
+class AuthoritativeDailyRunRequest(BaseModel):
+    node_id: int
+    report_date: date
+
+
+class AuthoritativeDailyRunResponse(BaseModel):
+    status: str
+    reason: str | None = None
+    job_id: int | None = None
 
 
 class SyncJobResponse(BaseModel):

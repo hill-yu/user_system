@@ -27,6 +27,27 @@ def run_sync(
         sync_mode=payload.sync_mode,
         sync_resources=payload.sync_resources,
         sync_reports=payload.sync_reports,
+        node_ids=payload.node_ids,
+        report_scope=payload.report_scope,
+    )
+
+
+@router.post(
+    "/authoritative-daily/run",
+    response_model=schemas.AuthoritativeDailyRunResponse,
+)
+def run_authoritative_daily_sync(
+    payload: schemas.AuthoritativeDailyRunRequest,
+    current_user: User = Depends(require_roles("super_user")),
+    db: Session = Depends(get_db),
+) -> schemas.AuthoritativeDailyRunResponse:
+    return schemas.AuthoritativeDailyRunResponse.model_validate(
+        service.run_authoritative_daily_sync(
+            db,
+            actor=current_user,
+            node_id=payload.node_id,
+            report_date=payload.report_date,
+        )
     )
 
 

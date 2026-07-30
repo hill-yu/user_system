@@ -124,6 +124,54 @@ sudo systemctl status adx-user-system --no-pager
 curl http://127.0.0.1:8001/health
 ```
 
+### 4.1 Scheduled report timers
+
+复制自动同步脚本和 timer 相关文件：
+
+```bash
+sudo mkdir -p /srv/adx-account-isolated-collector/deploy/vps/user-system
+sudo cp /srv/adx-account-isolated-collector/deploy/vps/user-system/auto-sync.sh /srv/adx-account-isolated-collector/deploy/vps/user-system/auto-sync.sh
+sudo cp /srv/adx-account-isolated-collector/deploy/vps/user-system/authoritative-daily-sync.sh /srv/adx-account-isolated-collector/deploy/vps/user-system/authoritative-daily-sync.sh
+sudo chmod 700 /srv/adx-account-isolated-collector/deploy/vps/user-system/auto-sync.sh
+sudo chmod 700 /srv/adx-account-isolated-collector/deploy/vps/user-system/authoritative-daily-sync.sh
+sudo cp /srv/adx-account-isolated-collector/deploy/vps/env/adx-user-system-sync.env.example /srv/adx-account-isolated-collector/deploy/vps/env/adx-user-system-sync.env
+```
+
+编辑自动同步环境文件：
+
+- `ADX_USER_SYSTEM_SYNC_USERNAME`
+- `ADX_USER_SYSTEM_SYNC_PASSWORD`
+- `ADX_USER_SYSTEM_SYNC_NODE_KEYS`，必须与后端 `REPORT_GRAY_NODE_KEYS` 保持一致
+
+安装并启用 timer：
+
+```bash
+sudo cp /srv/adx-account-isolated-collector/deploy/vps/systemd/adx-user-system-sync.service /etc/systemd/system/adx-user-system-sync.service
+sudo cp /srv/adx-account-isolated-collector/deploy/vps/systemd/adx-user-system-sync.timer /etc/systemd/system/adx-user-system-sync.timer
+sudo cp /srv/adx-account-isolated-collector/deploy/vps/systemd/adx-user-system-daily-sync.service /etc/systemd/system/adx-user-system-daily-sync.service
+sudo cp /srv/adx-account-isolated-collector/deploy/vps/systemd/adx-user-system-daily-sync.timer /etc/systemd/system/adx-user-system-daily-sync.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now adx-user-system-sync.timer
+sudo systemctl enable --now adx-user-system-daily-sync.timer
+sudo systemctl status adx-user-system-sync.timer --no-pager
+sudo systemctl status adx-user-system-daily-sync.timer --no-pager
+sudo systemctl start adx-user-system-sync.service
+sudo systemctl start adx-user-system-daily-sync.service
+sudo journalctl -u adx-user-system-sync.service -n 50 --no-pager
+sudo journalctl -u adx-user-system-daily-sync.service -n 50 --no-pager
+```
+
+默认策略：
+
+- 小时表在每小时 `HH:56` 同步 `昨天 + 今天` 的 UTC 报告日期
+- 权威日报每 10 分钟扫描一次灰度节点
+- 日报只检查账号本地时区最近三个已结束业务日
+- 目标业务日必须在账号本地次日 `02:00` 后才允许拉取
+- 本地已有账户日报或已有同节点同日期活跃任务时跳过
+- 灰度名单为空时按无可同步节点处理，不会退化为全量报表同步
+- 日报脚本只在单次实际拉取期间持有共享锁，并在节点日期之间释放
+- 小时脚本等待共享锁而不是直接跳过，避免日报补拉导致整轮小时任务丢失
+
 说明：
 
 - backend 根路径 `/` 返回 404 是正常现象

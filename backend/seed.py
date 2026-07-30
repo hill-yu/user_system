@@ -1,7 +1,4 @@
 ﻿"""Seed script: create tables and superuser."""
-import sys
-sys.path.insert(0, "D:/code/adx-account-isolated-collector/user_system/backend")
-
 from app.database import Base, get_engine
 from app.models import User  # noqa: F401 - registers all models
 from app.auth.security import hash_password

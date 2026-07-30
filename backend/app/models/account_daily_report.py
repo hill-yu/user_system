@@ -16,6 +16,7 @@ class AccountDailyReport(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     account_id: Mapped[int] = mapped_column(ForeignKey("managed_accounts.id"), nullable=False, index=True)
     report_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    requests: Mapped[int] = mapped_column(nullable=False, default=0)
     responses_served: Mapped[int] = mapped_column(nullable=False, default=0)
     impressions: Mapped[int] = mapped_column(nullable=False, default=0)
     clicks: Mapped[int] = mapped_column(nullable=False, default=0)

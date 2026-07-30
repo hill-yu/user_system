@@ -1,0 +1,10 @@
+[Unit]
+Description=Run ADX User System sync every hour
+
+[Timer]
+OnCalendar=*-*-* *:56:00
+Persistent=true
+Unit=adx-user-system-sync.service
+
+[Install]
+WantedBy=timers.target
