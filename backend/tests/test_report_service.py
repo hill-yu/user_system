@@ -440,6 +440,50 @@ def test_site_daily_keeps_hourly_rollup_for_non_default_timezone(
     assert item["revenue"] == "42.000000"
 
 
+def test_authoritative_daily_accepts_timezone_with_same_business_day_window(
+    client: TestClient,
+    super_headers: dict[str, str],
+    seeded_timezone_hourly_rows,
+    seeded_resources: dict[str, object],
+    db_session,
+    monkeypatch,
+) -> None:
+    account = seeded_resources["account"]
+    account.default_display_timezone = "Asia/Hong_Kong"
+    db_session.add(account)
+    db_session.add(
+        SiteDailyReport(
+            account_id=account.id,
+            node_id=seeded_resources["node"].id,
+            site_id=seeded_resources["site"].id,
+            report_date=date(2026, 5, 14),
+            requests=999,
+            responses_served=888,
+            impressions=777,
+            clicks=66,
+            revenue="55.000000",
+            ecpm="70.785070",
+            source_run_id=902,
+        )
+    )
+    db_session.commit()
+
+    monkeypatch.setattr(report_service, "_utcnow", lambda: datetime(2026, 5, 15, 10, 0, tzinfo=timezone.utc))
+
+    response = client.get(
+        (
+            f"/api/v1/reports/site-daily?start_date=2026-05-14&end_date=2026-05-14"
+            f"&site_id={seeded_resources['site'].id}&timezone=Asia/Shanghai"
+        ),
+        headers=super_headers,
+    )
+
+    assert response.status_code == 200
+    item = response.json()["items"][0]
+    assert item["requests"] == 999
+    assert item["revenue"] == "55.000000"
+
+
 def test_non_gray_account_does_not_switch_to_daily(monkeypatch, seeded_resources) -> None:
     monkeypatch.setattr(
         report_service,

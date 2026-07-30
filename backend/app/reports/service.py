@@ -154,7 +154,9 @@ def _should_prefer_daily_for_account(
     if gray_node_keys and (account is None or account.external_account_key not in gray_node_keys):
         return False
     default_timezone = _account_default_timezone(account)
-    if effective_timezone != default_timezone:
+    requested_window = _utc_window_for_local_dates(report_date, report_date, effective_timezone)
+    authoritative_window = _utc_window_for_local_dates(report_date, report_date, default_timezone)
+    if requested_window != authoritative_window:
         return False
     return _should_use_authoritative_daily(report_date, default_timezone, now=now)
 
