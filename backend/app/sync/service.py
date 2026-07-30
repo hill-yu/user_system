@@ -665,26 +665,27 @@ def _sync_reports_for_date(
                 _upsert_site_daily(db, account=account, node=node, site=site, row=row)
             db.add(SyncJobItem(sync_job_id=job.id, resource_type="site_daily", resource_date=report_date, status="success"))
 
-    for row in link_rows:
-        account = accounts_by_key[str(row["node_account_key"])]
-        node = nodes_by_key[str(row["node_account_key"])]
-        site = _ensure_site_for_report_row(
-            db,
-            account=account,
-            node=node,
-            sites_by_key=sites_by_key,
-            row=row,
-        )
-        link = _ensure_link_for_report_row(
-            db,
-            account=account,
-            node=node,
-            site=site,
-            links_by_key=links_by_key,
-            row=row,
-        )
-        _upsert_link_daily(db, account=account, node=node, site=site, link=link, row=row)
-    db.add(SyncJobItem(sync_job_id=job.id, resource_type="link_daily", resource_date=report_date, status="success"))
+    if report_scope != "hourly":
+        for row in link_rows:
+            account = accounts_by_key[str(row["node_account_key"])]
+            node = nodes_by_key[str(row["node_account_key"])]
+            site = _ensure_site_for_report_row(
+                db,
+                account=account,
+                node=node,
+                sites_by_key=sites_by_key,
+                row=row,
+            )
+            link = _ensure_link_for_report_row(
+                db,
+                account=account,
+                node=node,
+                site=site,
+                links_by_key=links_by_key,
+                row=row,
+            )
+            _upsert_link_daily(db, account=account, node=node, site=site, link=link, row=row)
+        db.add(SyncJobItem(sync_job_id=job.id, resource_type="link_daily", resource_date=report_date, status="success"))
 
 
 def run_sync(

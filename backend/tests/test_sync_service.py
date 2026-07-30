@@ -20,6 +20,7 @@ from app.models.managed_site import ManagedSite
 from app.models.site_daily_report import SiteDailyReport
 from app.models.site_hourly_report import SiteHourlyReport
 from app.models.sync_job import SyncJob
+from app.sync import schemas as sync_schemas
 from app.sync import service as sync_service
 
 
@@ -237,6 +238,32 @@ def test_non_super_user_cannot_trigger_sync(client: TestClient, admin_headers: d
     assert response.status_code == 403
 
 
+def test_generic_sync_request_only_allows_hourly_reports(
+    client: TestClient,
+    super_headers: dict[str, str],
+) -> None:
+    request = sync_schemas.SyncRunRequest(
+        sync_mode="single_day",
+        start_date=date(2026, 5, 14),
+        end_date=date(2026, 5, 14),
+    )
+
+    assert request.report_scope == "hourly"
+
+    response = client.post(
+        "/api/v1/sync/run",
+        headers=super_headers,
+        json={
+            "sync_mode": "single_day",
+            "start_date": "2026-05-14",
+            "end_date": "2026-05-14",
+            "report_scope": "daily",
+        },
+    )
+
+    assert response.status_code == 422
+
+
 def test_super_user_can_get_sync_job_detail(
     client: TestClient, super_headers: dict[str, str], monkeypatch
 ) -> None:
@@ -407,8 +434,9 @@ def test_super_user_can_get_sync_job_detail(
     payload = detail_response.json()
     assert payload["id"] == job_id
     assert payload["status"] == "success"
-    assert len(payload["items"]) == 9
+    assert len(payload["items"]) == 6
     assert payload["items"][0]["resource_type"] == "accounts"
+    assert {item["resource_type"] for item in payload["items"]}.isdisjoint({"account_daily", "site_daily", "link_daily"})
 
 
 def test_sync_upserts_link_daily_rows(db_session: Session, seeded_super_user, monkeypatch) -> None:
@@ -2400,3 +2428,12 @@ def test_daily_sync_holds_shared_lock_only_around_each_report_request() -> None:
     assert "import fcntl" in script
     assert "fcntl.flock(lock_file, fcntl.LOCK_EX)" in script
     assert "fcntl.flock(lock_file, fcntl.LOCK_UN)" in script
+
+
+def test_hourly_sync_bootstraps_resources_before_resolving_node_ids() -> None:
+    script = (Path(__file__).parents[2] / "deploy/vps/user-system/auto-sync.sh").read_text(encoding="utf-8")
+
+    assert script.index("resource_payload =") < script.index("resources_req =")
+    assert '"sync_reports": False' in script
+    assert 'raise RuntimeError(f"gray-release nodes not found' not in script
+    assert "if not node_ids:" in script

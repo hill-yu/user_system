@@ -13,7 +13,7 @@ class SyncRunRequest(BaseModel):
     sync_resources: bool = True
     sync_reports: bool = True
     node_ids: list[int] | None = None
-    report_scope: Literal["both", "hourly", "daily"] = "both"
+    report_scope: Literal["hourly"] = "hourly"
 
 
 class AuthoritativeDailyRunRequest(BaseModel):
