@@ -6,12 +6,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event, Lock
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy.orm import Session
 
 from app.models.account_hourly_report import AccountHourlyReport
 from app.models.account_daily_report import AccountDailyReport
+from app.models.audit_log import AuditLog
 from app.models.link_daily_report import LinkDailyReport
 from app.models.managed_account import ManagedAccount
 from app.models.managed_link import ManagedLink
@@ -26,6 +29,18 @@ from app.sync import service as sync_service
 
 @pytest.fixture(autouse=True)
 def configured_test_gray_nodes(monkeypatch) -> None:
+    monkeypatch.setattr(
+        sync_service,
+        "get_settings",
+        lambda: type(
+            "Settings",
+            (),
+            {
+                "mid_platform_base_url": "https://mid.example.test",
+                "mid_platform_operator_token": SecretStr("test-operator-token"),
+            },
+        )(),
+    )
     monkeypatch.setattr(
         sync_service,
         "_configured_gray_node_keys",
@@ -45,10 +60,184 @@ def configured_test_gray_nodes(monkeypatch) -> None:
     )
 
 
+def test_fetch_json_sends_operator_token_header(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    class DummyResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return {"items": []}
+
+    def fake_get(
+        url: str,
+        *,
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: int = 30,
+    ) -> DummyResponse:
+        captured.update(url=url, params=params, headers=headers, timeout=timeout)
+        return DummyResponse()
+
+    monkeypatch.setattr(
+        sync_service,
+        "get_settings",
+        lambda: type(
+            "Settings",
+            (),
+            {
+                "mid_platform_base_url": "https://mid.example.test",
+                "mid_platform_operator_token": SecretStr("operator-secret"),
+            },
+        )(),
+    )
+    monkeypatch.setattr(sync_service.httpx, "get", fake_get)
+
+    assert sync_service._fetch_json("/resources/accounts") == {"items": []}
+    assert captured["headers"] == {"X-ADX-Operator-Token": "operator-secret"}
+
+
+def test_fetch_json_rejects_missing_operator_token_without_network_call(monkeypatch) -> None:
+    network_called = False
+
+    def fake_get(*args, **kwargs):
+        nonlocal network_called
+        network_called = True
+        raise AssertionError("network must not be called without an operator token")
+
+    monkeypatch.setattr(
+        sync_service,
+        "get_settings",
+        lambda: type(
+            "Settings",
+            (),
+            {
+                "mid_platform_base_url": "https://mid.example.test",
+                "mid_platform_operator_token": SecretStr("   "),
+            },
+        )(),
+    )
+    monkeypatch.setattr(sync_service.httpx, "get", fake_get)
+
+    with pytest.raises(RuntimeError, match="MID_PLATFORM_OPERATOR_TOKEN is not configured"):
+        sync_service._fetch_json("/resources/accounts")
+
+    assert not network_called
+
+
+def test_fetch_json_redacts_operator_token_from_http_status_errors(monkeypatch) -> None:
+    operator_token = "unique-status-error-secret"
+    monkeypatch.setattr(
+        sync_service,
+        "get_settings",
+        lambda: type(
+            "Settings",
+            (),
+            {
+                "mid_platform_base_url": "https://mid.example.test",
+                "mid_platform_operator_token": SecretStr(operator_token),
+            },
+        )(),
+    )
+
+    def fake_get(url: str, **kwargs) -> httpx.Response:
+        request = httpx.Request("GET", url, headers=kwargs["headers"])
+        return httpx.Response(401, request=request)
+
+    monkeypatch.setattr(sync_service.httpx, "get", fake_get)
+
+    with pytest.raises(RuntimeError, match=r"^mid-platform request failed with HTTP 401$") as exc_info:
+        sync_service._fetch_json("/resources/accounts")
+
+    assert operator_token not in str(exc_info.value)
+
+
+def test_fetch_json_redacts_operator_token_from_network_errors(monkeypatch) -> None:
+    operator_token = "unique-network-error-secret"
+    monkeypatch.setattr(
+        sync_service,
+        "get_settings",
+        lambda: type(
+            "Settings",
+            (),
+            {
+                "mid_platform_base_url": "https://mid.example.test",
+                "mid_platform_operator_token": SecretStr(operator_token),
+            },
+        )(),
+    )
+
+    def fake_get(url: str, **kwargs):
+        request = httpx.Request("GET", url, headers=kwargs["headers"])
+        raise httpx.ConnectError(f"connection failed: {operator_token}", request=request)
+
+    monkeypatch.setattr(sync_service.httpx, "get", fake_get)
+
+    with pytest.raises(RuntimeError, match=r"^mid-platform request failed$") as exc_info:
+        sync_service._fetch_json("/resources/accounts")
+
+    assert operator_token not in str(exc_info.value)
+
+
+def test_failed_sync_job_and_audit_log_do_not_store_operator_token(
+    db_session: Session,
+    seeded_super_user,
+    seeded_resources: dict[str, object],
+    monkeypatch,
+) -> None:
+    operator_token = "unique-job-error-secret"
+    monkeypatch.setattr(
+        sync_service,
+        "get_settings",
+        lambda: type(
+            "Settings",
+            (),
+            {
+                "mid_platform_base_url": "https://mid.example.test",
+                "mid_platform_operator_token": SecretStr(operator_token),
+            },
+        )(),
+    )
+
+    def fake_get(url: str, **kwargs) -> httpx.Response:
+        request = httpx.Request("GET", url, headers=kwargs["headers"])
+        return httpx.Response(401, request=request)
+
+    monkeypatch.setattr(sync_service.httpx, "get", fake_get)
+
+    with pytest.raises(RuntimeError, match=r"^mid-platform request failed with HTTP 401$"):
+        sync_service.run_sync(
+            db_session,
+            actor=seeded_super_user,
+            start_date=date(2026, 8, 1),
+            end_date=date(2026, 8, 1),
+            sync_mode="single_day",
+            sync_resources=True,
+            sync_reports=False,
+            node_ids=[seeded_resources["node"].id],
+            report_scope="hourly",
+        )
+
+    job = db_session.query(SyncJob).order_by(SyncJob.id.desc()).first()
+    audit_log = db_session.query(AuditLog).order_by(AuditLog.id.desc()).first()
+    assert job is not None
+    assert job.status == "failed"
+    assert job.error_message == "mid-platform request failed with HTTP 401"
+    assert operator_token not in job.error_message
+    assert audit_log is not None
+    assert operator_token not in (audit_log.payload_json or "")
+
+
 def test_super_user_can_run_single_day_sync(
     client: TestClient, super_headers: dict[str, str], monkeypatch
 ) -> None:
-    def fake_get(url: str, params: dict[str, str] | None = None, timeout: int = 30):
+    def fake_get(
+        url: str,
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: int = 30,
+    ):
         class DummyResponse:
             def __init__(self, payload: dict[str, object]) -> None:
                 self._payload = payload
@@ -267,7 +456,12 @@ def test_generic_sync_request_only_allows_hourly_reports(
 def test_super_user_can_get_sync_job_detail(
     client: TestClient, super_headers: dict[str, str], monkeypatch
 ) -> None:
-    def fake_get(url: str, params: dict[str, str] | None = None, timeout: int = 30):
+    def fake_get(
+        url: str,
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: int = 30,
+    ):
         class DummyResponse:
             def __init__(self, payload: dict[str, object]) -> None:
                 self._payload = payload
@@ -440,7 +634,12 @@ def test_super_user_can_get_sync_job_detail(
 
 
 def test_sync_upserts_link_daily_rows(db_session: Session, seeded_super_user, monkeypatch) -> None:
-    def fake_get(url: str, params: dict[str, str] | None = None, timeout: int = 30):
+    def fake_get(
+        url: str,
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: int = 30,
+    ):
         class DummyResponse:
             def __init__(self, payload: dict[str, object]) -> None:
                 self._payload = payload
@@ -648,7 +847,12 @@ def test_sync_backfills_missing_site_and_link_from_report_rows(
     seeded_super_user,
     monkeypatch,
 ) -> None:
-    def fake_get(url: str, params: dict[str, str] | None = None, timeout: int = 30):
+    def fake_get(
+        url: str,
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: int = 30,
+    ):
         class DummyResponse:
             def __init__(self, payload: dict[str, object]) -> None:
                 self._payload = payload
@@ -800,7 +1004,12 @@ def test_sync_falls_back_to_daily_reports_when_hourly_is_empty(
     seeded_super_user,
     monkeypatch,
 ) -> None:
-    def fake_get(url: str, params: dict[str, str] | None = None, timeout: int = 30):
+    def fake_get(
+        url: str,
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: int = 30,
+    ):
         class DummyResponse:
             def __init__(self, payload: dict[str, object]) -> None:
                 self._payload = payload
@@ -1086,7 +1295,12 @@ def test_sync_replaces_hourly_snapshot_for_source_report_day(
     )
     db_session.commit()
 
-    def fake_get(url: str, params: dict[str, str] | None = None, timeout: int = 30):
+    def fake_get(
+        url: str,
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: int = 30,
+    ):
         class DummyResponse:
             def __init__(self, payload: dict[str, object]) -> None:
                 self._payload = payload
@@ -1353,7 +1567,12 @@ def test_daily_sync_writes_authoritative_rows_without_removing_existing_hourly_s
     )
     db_session.commit()
 
-    def fake_get(url: str, params: dict[str, str] | None = None, timeout: int = 30):
+    def fake_get(
+        url: str,
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: int = 30,
+    ):
         class DummyResponse:
             def __init__(self, payload: dict[str, object]) -> None:
                 self._payload = payload
@@ -1580,7 +1799,12 @@ def test_sync_preserves_existing_hourly_snapshot_and_writes_daily_when_hourly_up
     )
     db_session.commit()
 
-    def fake_get(url: str, params: dict[str, str] | None = None, timeout: int = 30):
+    def fake_get(
+        url: str,
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: int = 30,
+    ):
         class DummyResponse:
             def __init__(self, payload: dict[str, object]) -> None:
                 self._payload = payload
@@ -1723,7 +1947,12 @@ def test_sync_preserves_manually_configured_account_currencies(
     db_session.add(existing)
     db_session.commit()
 
-    def fake_get(url: str, params: dict[str, str] | None = None, timeout: int = 30):
+    def fake_get(
+        url: str,
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: int = 30,
+    ):
         class DummyResponse:
             def __init__(self, payload: dict[str, object]) -> None:
                 self._payload = payload
@@ -1819,7 +2048,12 @@ def test_sync_filters_resources_and_reports_by_selected_node_ids(
     db_session.add_all([selected_node, other_node])
     db_session.commit()
 
-    def fake_get(url: str, params: dict[str, str] | None = None, timeout: int = 30):
+    def fake_get(
+        url: str,
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: int = 30,
+    ):
         class DummyResponse:
             def __init__(self, payload: dict[str, object]) -> None:
                 self._payload = payload

@@ -57,8 +57,21 @@ def list_sync_job_items(db: Session, *, job_id: int) -> list[SyncJobItem]:
 
 def _fetch_json(path: str, *, params: dict[str, str] | None = None) -> dict[str, object]:
     settings = get_settings()
-    response = httpx.get(f"{settings.mid_platform_base_url}{path}", params=params, timeout=30)
-    response.raise_for_status()
+    operator_token = settings.mid_platform_operator_token.get_secret_value().strip()
+    if not operator_token:
+        raise RuntimeError("MID_PLATFORM_OPERATOR_TOKEN is not configured")
+    try:
+        response = httpx.get(
+            f"{settings.mid_platform_base_url}{path}",
+            params=params,
+            headers={"X-ADX-Operator-Token": operator_token},
+            timeout=30,
+        )
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        raise RuntimeError(f"mid-platform request failed with HTTP {exc.response.status_code}") from None
+    except httpx.RequestError:
+        raise RuntimeError("mid-platform request failed") from None
     return response.json()
 
 
