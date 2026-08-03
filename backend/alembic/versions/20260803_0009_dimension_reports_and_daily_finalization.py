@@ -56,9 +56,16 @@ def _dimension_columns(*, site: bool = False) -> list[sa.Column]:
 
 def upgrade() -> None:
     with op.batch_alter_table("account_daily_reports") as batch:
-        batch.add_column(sa.Column("is_finalized", sa.Boolean(), nullable=False, server_default=sa.false()))
+        batch.add_column(sa.Column("is_finalized", sa.Boolean(), nullable=False, server_default=sa.true()))
     with op.batch_alter_table("site_daily_reports") as batch:
-        batch.add_column(sa.Column("is_finalized", sa.Boolean(), nullable=False, server_default=sa.false()))
+        batch.add_column(sa.Column("is_finalized", sa.Boolean(), nullable=False, server_default=sa.true()))
+
+    # Preserve previously accepted authoritative history, while requiring the
+    # explicit upstream finalization signal for every newly inserted row.
+    with op.batch_alter_table("account_daily_reports") as batch:
+        batch.alter_column("is_finalized", existing_type=sa.Boolean(), server_default=sa.false())
+    with op.batch_alter_table("site_daily_reports") as batch:
+        batch.alter_column("is_finalized", existing_type=sa.Boolean(), server_default=sa.false())
 
     op.create_table(
         "account_daily_dimension_reports",

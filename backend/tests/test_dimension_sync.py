@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 
 from sqlalchemy.orm import Session
 
 from app.models.account_daily_dimension_report import AccountDailyDimensionReport
+from app.models.account_hourly_report import AccountHourlyReport
 from app.models.site_daily_dimension_report import SiteDailyDimensionReport
+from app.models.site_hourly_report import SiteHourlyReport
 from app.sync import service as sync_service
 
 
@@ -65,6 +67,80 @@ def test_fetch_paginated_dimension_rows_preserves_historical_unavailable(monkeyp
     assert result.items == []
     assert result.dimension_data_available is False
     assert result.available_from == date(2026, 8, 2)
+
+
+def test_account_empty_dimension_snapshot_does_not_clear_site_rows(
+    db_session: Session,
+    seeded_resources: dict[str, object],
+) -> None:
+    account = seeded_resources["account"]
+    node = seeded_resources["node"]
+    site = seeded_resources["site"]
+    db_session.add(
+        AccountHourlyReport(
+            account_id=account.id,
+            report_time_utc=datetime(2026, 8, 2, 8, tzinfo=timezone.utc),
+            source_timezone="UTC",
+        )
+    )
+    db_session.add(
+        SiteHourlyReport(
+            account_id=account.id,
+            node_id=node.id,
+            site_id=site.id,
+            report_time_utc=datetime(2026, 8, 2, 8, tzinfo=timezone.utc),
+            source_timezone="UTC",
+        )
+    )
+    db_session.commit()
+
+    sync_service._replace_empty_account_hourly_snapshots(
+        db_session,
+        report_date=date(2026, 8, 2),
+        node_keys={node.node_account_key},
+    )
+
+    assert db_session.query(AccountHourlyReport).count() == 0
+    assert db_session.query(SiteHourlyReport).count() == 1
+
+    sync_service._replace_empty_site_hourly_snapshots(
+        db_session,
+        report_date=date(2026, 8, 2),
+        node_keys={node.node_account_key},
+    )
+    assert db_session.query(SiteHourlyReport).count() == 0
+
+
+def test_fetch_dimension_rows_tracks_empty_nodes_independently(monkeypatch) -> None:
+    monkeypatch.setattr(
+        sync_service,
+        "_fetch_json",
+        lambda path, **kwargs: {
+            "items": [
+                {"account_id": 1, "node_account_key": "node-a"},
+                {"account_id": 2, "node_account_key": "node-b"},
+            ]
+        },
+    )
+
+    def fake_pages(path: str, *, params: dict[str, str]):
+        account_id = int(params["account_id"])
+        return sync_service.DimensionPageResult(
+            items=[{"account_id": 1}] if account_id == 1 else [],
+            dimension_data_available=True,
+            available_from=date(2026, 8, 2),
+        )
+
+    monkeypatch.setattr(sync_service, "_fetch_paginated_dimension_rows", fake_pages)
+
+    result = sync_service._fetch_dimension_rows_for_nodes(
+        "/dimensions",
+        report_date=date(2026, 8, 2),
+        selected_node_keys={"node-a", "node-b"},
+    )
+
+    assert [row["node_account_key"] for row in result.items] == ["node-a"]
+    assert result.empty_node_keys == frozenset({"node-b"})
 
 
 def test_daily_dimension_models_keep_stable_unique_keys(

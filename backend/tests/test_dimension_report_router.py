@@ -54,7 +54,7 @@ def test_super_user_reads_account_daily_dimensions(
     assert row["data_source"] == "authoritative_daily"
 
 
-def test_viewer_site_dimensions_are_permission_filtered_and_ratio_adjusted(
+def test_viewer_site_dimensions_preserve_traffic_and_apply_settlement_revenue(
     client,
     viewer_headers,
     seeded_viewer_user,
@@ -110,8 +110,12 @@ def test_viewer_site_dimensions_are_permission_filtered_and_ratio_adjusted(
     rows = response.json()["items"]
     assert len(rows) == 1
     assert rows[0]["site_id"] == site.id
-    assert rows[0]["requests"] == 50
-    assert rows[0]["revenue"] == "2.000000"
+    assert rows[0]["requests"] == 100
+    assert rows[0]["responses_served"] == 80
+    assert rows[0]["impressions"] == 40
+    assert rows[0]["clicks"] == 4
+    assert rows[0]["revenue"] == "4.000000"
+    assert rows[0]["ecpm"] == "100.000000"
     assert rows[0]["coverage_rate"] == "0.800000000"
 
 

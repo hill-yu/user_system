@@ -2493,7 +2493,7 @@ def test_authoritative_daily_sync_runs_at_account_local_0500(
     assert captured["sync_resources"] is False
 
 
-def test_authoritative_daily_sync_skips_existing_daily_and_active_job(
+def test_authoritative_daily_sync_refreshes_existing_finalized_daily_and_skips_active_job(
     db_session: Session,
     seeded_super_user,
     monkeypatch,
@@ -2504,6 +2504,14 @@ def test_authoritative_daily_sync_skips_existing_daily_and_active_job(
     db_session.add(AccountDailyReport(account_id=account.id, report_date=date(2026, 5, 14), is_finalized=True))
     db_session.commit()
 
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        sync_service,
+        "run_sync",
+        lambda db, **kwargs: calls.append(kwargs)
+        or type("CompletedJob", (), {"id": 44, "status": "success"})(),
+    )
+
     existing = sync_service.run_authoritative_daily_sync(
         db_session,
         actor=seeded_super_user,
@@ -2511,7 +2519,8 @@ def test_authoritative_daily_sync_skips_existing_daily_and_active_job(
         report_date=date(2026, 5, 14),
         now=now,
     )
-    assert existing["reason"] == "existing_daily"
+    assert existing == {"status": "success", "reason": None, "job_id": 44}
+    assert len(calls) == 1
 
     db_session.query(AccountDailyReport).delete()
     db_session.add(
@@ -2626,8 +2635,8 @@ def test_authoritative_daily_sync_serializes_same_node_and_date(
         release_first.set()
         results = [first.result(timeout=5), second.result(timeout=5)]
 
-    assert call_count == 1
-    assert {result["reason"] for result in results} == {None, "existing_daily"}
+    assert call_count == 2
+    assert all(result["reason"] is None for result in results)
 
 
 def test_super_user_can_call_authoritative_daily_internal_endpoint(

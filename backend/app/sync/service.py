@@ -83,6 +83,7 @@ class DimensionPageResult:
     items: list[dict[str, object]]
     dimension_data_available: bool
     available_from: date | None
+    empty_node_keys: frozenset[str] = frozenset()
 
 
 def _finalized_report_rows(rows: list[dict[str, object]]) -> list[dict[str, object]]:
@@ -461,6 +462,7 @@ def _fetch_dimension_rows_for_nodes(
         account_nodes[int(row["account_id"])] = node_key
 
     all_items: list[dict[str, object]] = []
+    empty_node_keys: set[str] = set()
     available = True
     available_from: date | None = None
     for account_id, node_key in sorted(account_nodes.items()):
@@ -470,11 +472,63 @@ def _fetch_dimension_rows_for_nodes(
         )
         available = available and result.dimension_data_available
         available_from = result.available_from or available_from
+        if result.dimension_data_available and not result.items:
+            empty_node_keys.add(node_key)
         for raw_row in result.items:
             row = dict(raw_row)
             row.setdefault("node_account_key", node_key)
             all_items.append(row)
-    return DimensionPageResult(all_items, available, available_from)
+    return DimensionPageResult(
+        all_items,
+        available,
+        available_from,
+        empty_node_keys=frozenset(empty_node_keys),
+    )
+
+
+def _replace_empty_account_hourly_snapshots(
+    db: Session,
+    *,
+    report_date: date,
+    node_keys: set[str] | frozenset[str],
+) -> None:
+    if not node_keys:
+        return
+    nodes = db.query(ManagedNode).filter(ManagedNode.node_account_key.in_(node_keys)).all()
+    account_ids = {node.account_id for node in nodes}
+    accounts = db.query(ManagedAccount).filter(ManagedAccount.id.in_(account_ids)).all()
+    for account in accounts:
+        _replace_account_hourly_snapshot(
+            db,
+            account_id=account.id,
+            report_date=report_date,
+            source_timezone=account.default_display_timezone or "UTC",
+        )
+
+
+def _replace_empty_site_hourly_snapshots(
+    db: Session,
+    *,
+    report_date: date,
+    node_keys: set[str] | frozenset[str],
+) -> None:
+    if not node_keys:
+        return
+    nodes = db.query(ManagedNode).filter(ManagedNode.node_account_key.in_(node_keys)).all()
+    account_ids = {node.account_id for node in nodes}
+    accounts = db.query(ManagedAccount).filter(ManagedAccount.id.in_(account_ids)).all()
+    node_ids = {node.id for node in nodes}
+    sites = db.query(ManagedSite).filter(ManagedSite.node_id.in_(node_ids)).all()
+    account_timezones = {
+        account.id: account.default_display_timezone or "UTC" for account in accounts
+    }
+    for site in sites:
+        _replace_site_hourly_snapshot(
+            db,
+            site_id=site.id,
+            report_date=report_date,
+            source_timezone=account_timezones[site.account_id],
+        )
 
 
 def nodes_by_key_by_id(db: Session, node_id: int) -> ManagedNode:
@@ -725,17 +779,21 @@ def _sync_reports_for_date(
     report_scope: str = "both",
 ) -> None:
     params = {"report_date": report_date.isoformat()}
+    account_hourly_dimension_result = DimensionPageResult([], True, None)
+    site_hourly_dimension_result = DimensionPageResult([], True, None)
     if report_scope != "daily" and report_date >= DIMENSION_DATA_AVAILABLE_FROM:
-        account_rows = _fetch_dimension_rows_for_nodes(
+        account_hourly_dimension_result = _fetch_dimension_rows_for_nodes(
             "/api/v1/operator/mid-platform/reports/account-hourly-dimensions",
             report_date=report_date,
             selected_node_keys=selected_node_keys,
-        ).items
-        site_rows = _fetch_dimension_rows_for_nodes(
+        )
+        site_hourly_dimension_result = _fetch_dimension_rows_for_nodes(
             "/api/v1/operator/mid-platform/reports/site-hourly-dimensions",
             report_date=report_date,
             selected_node_keys=selected_node_keys,
-        ).items
+        )
+        account_rows = account_hourly_dimension_result.items
+        site_rows = site_hourly_dimension_result.items
     else:
         account_rows = _fetch_json("/api/v1/operator/mid-platform/reports/account-hourly", params=params).get("items", []) if report_scope != "daily" else []
         site_rows = _fetch_json("/api/v1/operator/mid-platform/reports/site-hourly", params=params).get("items", []) if report_scope != "daily" else []
@@ -798,6 +856,19 @@ def _sync_reports_for_date(
     nodes_by_key = {row.node_account_key: row for row in db.query(ManagedNode).all()}
     sites_by_key = {(node.node_account_key, site.site_name): site for site in db.query(ManagedSite).all() for node in [nodes_by_key_by_id(db, site.node_id)]}
     links_by_key = {(node.node_account_key, link.link_key): link for link in db.query(ManagedLink).all() for node in [nodes_by_key_by_id(db, link.node_id)]}
+
+    if account_hourly_dimension_result.empty_node_keys:
+        _replace_empty_account_hourly_snapshots(
+            db,
+            report_date=report_date,
+            node_keys=account_hourly_dimension_result.empty_node_keys,
+        )
+    if site_hourly_dimension_result.empty_node_keys:
+        _replace_empty_site_hourly_snapshots(
+            db,
+            report_date=report_date,
+            node_keys=site_hourly_dimension_result.empty_node_keys,
+        )
 
     if account_rows and account_hourly_available:
         account_snapshots: set[tuple[int, str]] = set()
@@ -1044,18 +1115,6 @@ def _run_authoritative_daily_sync_locked(
     account: ManagedAccount,
     report_date: date,
 ) -> dict[str, object | None]:
-    existing_daily = (
-        db.query(AccountDailyReport.id)
-        .filter(
-            AccountDailyReport.account_id == account.id,
-            AccountDailyReport.report_date == report_date,
-            AccountDailyReport.is_finalized.is_(True),
-        )
-        .first()
-    )
-    if existing_daily is not None:
-        return {"status": "skipped", "reason": "existing_daily", "job_id": None}
-
     sync_type = f"authoritative_daily:{node.id}"
     active_job = (
         db.query(SyncJob.id)

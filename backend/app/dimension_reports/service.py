@@ -23,7 +23,7 @@ RATE_QUANTUM = Decimal("0.000000001")
 def _validate_range(start_date: date, end_date: date) -> None:
     if start_date > end_date or end_date - start_date > timedelta(days=30):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="dimension report range must contain between 1 and 31 days",
         )
 
@@ -40,23 +40,18 @@ def _ecpm(revenue: Decimal, impressions: int) -> Decimal:
     return (revenue * Decimal("1000") / Decimal(impressions)).quantize(MONEY_QUANTUM)
 
 
-def _scaled_int(value: int, ratio: Decimal) -> int:
-    return int((Decimal(value) * ratio).quantize(Decimal("1")))
-
-
 def _row_payload(
     row: AccountDailyDimensionReport | SiteDailyDimensionReport,
     *,
     account: ManagedAccount,
     site: ManagedSite | None,
     settlement_ratio: Decimal = Decimal("1"),
-    revenue_share_ratio: Decimal = Decimal("1"),
 ) -> dict[str, object]:
-    requests = _scaled_int(row.requests, settlement_ratio)
-    responses = _scaled_int(row.responses_served, settlement_ratio)
-    impressions = _scaled_int(row.impressions, settlement_ratio)
-    clicks = _scaled_int(row.clicks, settlement_ratio)
-    revenue = (row.revenue * settlement_ratio * revenue_share_ratio).quantize(MONEY_QUANTUM)
+    requests = row.requests
+    responses = row.responses_served
+    impressions = row.impressions
+    clicks = row.clicks
+    revenue = (row.revenue * settlement_ratio).quantize(MONEY_QUANTUM)
     return {
         "account_id": account.id,
         "account_name": account.account_name,
@@ -191,14 +186,13 @@ def list_site_daily_dimensions(
     sites = {row.id: row for row in db.query(ManagedSite).filter(ManagedSite.id.in_(site_ids)).all()}
     items = []
     for row in rows:
-        settlement_ratio, revenue_share_ratio = permissions[row.site_id]
+        settlement_ratio, _revenue_share_ratio = permissions[row.site_id]
         items.append(
             _row_payload(
                 row,
                 account=accounts[row.account_id],
                 site=sites[row.site_id],
                 settlement_ratio=settlement_ratio,
-                revenue_share_ratio=revenue_share_ratio,
             )
         )
     return {"items": items, "dimension_data_available": True, "available_from": AVAILABLE_FROM}
