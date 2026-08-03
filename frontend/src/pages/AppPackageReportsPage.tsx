@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useAuth } from "../contexts/AuthContext";
 import { downloadCsv } from "../lib/csv";
 import { api } from "../lib/api";
 import { formatEcpm, formatNumber, formatRevenue } from "../lib/format";
@@ -8,6 +9,7 @@ import { TimezoneSelector } from "../components/ui/TimezoneSelector";
 import type { AppPackageDailyReportRow, AppPackageResource, CurrencyInfo } from "../types/api";
 
 export function AppPackageReportsPage() {
+  const { user } = useAuth();
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [items, setItems] = useState<AppPackageDailyReportRow[]>([]);
@@ -22,9 +24,16 @@ export function AppPackageReportsPage() {
   const [resolvedTimezone, setResolvedTimezone] = useState("UTC");
 
   useEffect(() => {
+    setItems([]);
+    setAppPackages([]);
+    setSelectedAppPackageId(null);
+    setError("");
+    setResourceError("");
+    setResolvedTimezone("UTC");
+
     api.listResources()
       .then((res) => {
-        setAppPackages(res.app_packages);
+        setAppPackages(res.app_packages ?? []);
       })
       .catch((err: unknown) => {
         setResourceError(err instanceof Error ? err.message : "Failed to load resources");
@@ -41,7 +50,7 @@ export function AppPackageReportsPage() {
           { code: "EUR", name: "Euro", symbol: "EUR" },
         ]);
       });
-  }, []);
+  }, [user?.id]);
 
   const filteredItems = useMemo(
     () =>
@@ -80,7 +89,7 @@ export function AppPackageReportsPage() {
         displayCurrency,
         reportTimezone,
       );
-      setItems(data.items);
+      setItems(data.items ?? []);
       setResolvedTimezone(data.timezone);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load reports");

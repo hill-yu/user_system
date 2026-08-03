@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { formatEcpm, formatNumber, formatRevenue } from "../lib/format";
 import { PaginatedTable } from "../components/ui/PaginatedTable";
 import { DateShortcuts } from "../components/ui/DateShortcuts";
+import { TimezoneSelector } from "../components/ui/TimezoneSelector";
 import type { AccountDailyReportRow, CurrencyInfo, ManagedAccountResource } from "../types/api";
 
 export function AccountReportsPage() {
@@ -22,11 +23,21 @@ export function AccountReportsPage() {
 
   const [sourceCurrencyInput, setSourceCurrencyInput] = useState("");
   const [displayCurrency, setDisplayCurrency] = useState("USD");
-  const [savingSourceCurrency, setSavingSourceCurrency] = useState(false);
+  const [savingCurrencySettings, setSavingCurrencySettings] = useState(false);
   const [currencyMsg, setCurrencyMsg] = useState("");
   const [currencies, setCurrencies] = useState<CurrencyInfo[]>([]);
+  const [reportTimezone, setReportTimezone] = useState("UTC");
+  const [resolvedTimezone, setResolvedTimezone] = useState("UTC");
 
   useEffect(() => {
+    setItems([]);
+    setAccounts([]);
+    setSelectedAccountId(null);
+    setError("");
+    setResourceError("");
+    setCurrencyMsg("");
+    setResolvedTimezone("UTC");
+
     api.listResources()
       .then((res) => setAccounts(res.accounts))
       .catch((err: unknown) => {
@@ -47,32 +58,38 @@ export function AccountReportsPage() {
           { code: "DEM", name: "German Mark", symbol: "DEM" },
         ]);
       });
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     if (selectedAccountId) {
       const account = accounts.find((item) => item.id === selectedAccountId);
       setSourceCurrencyInput(account?.currency || "USD");
+      setDisplayCurrency(account?.display_currency || "USD");
+      setReportTimezone(account?.default_display_timezone || "UTC");
       setCurrencyMsg("");
       return;
     }
     setSourceCurrencyInput("");
+    setDisplayCurrency("USD");
+    setReportTimezone("UTC");
   }, [selectedAccountId, accounts]);
 
   const handleSetSourceCurrency = async () => {
-    if (!selectedAccountId || !sourceCurrencyInput.trim()) return;
-    setSavingSourceCurrency(true);
+    if (!selectedAccountId || !sourceCurrencyInput.trim() || !displayCurrency.trim()) return;
+    setSavingCurrencySettings(true);
     setCurrencyMsg("");
     try {
       const updated = await api.updateAccountCurrency(selectedAccountId, {
         currency: sourceCurrencyInput.trim().toUpperCase(),
+        display_currency: displayCurrency.trim().toUpperCase(),
       });
       setAccounts((prev) => prev.map((item) => (item.id === selectedAccountId ? updated : item)));
-      setCurrencyMsg(`Source currency saved as ${updated.currency}.`);
+      setDisplayCurrency(updated.display_currency);
+      setCurrencyMsg(`Currency settings saved. Source ${updated.currency}, display ${updated.display_currency}.`);
     } catch (err: unknown) {
-      setCurrencyMsg(err instanceof Error ? err.message : "Failed to save source currency");
+      setCurrencyMsg(err instanceof Error ? err.message : "Failed to save currency settings");
     } finally {
-      setSavingSourceCurrency(false);
+      setSavingCurrencySettings(false);
     }
   };
 
@@ -84,8 +101,15 @@ export function AccountReportsPage() {
     setLoading(true);
     setError("");
     try {
-      const data = await api.listAccountDailyReports(startDate, endDate, selectedAccountId, displayCurrency);
+      const data = await api.listAccountDailyReports(
+        startDate,
+        endDate,
+        selectedAccountId,
+        displayCurrency,
+        reportTimezone,
+      );
       setItems(data.items);
+      setResolvedTimezone(data.timezone);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load reports");
     } finally {
@@ -99,12 +123,13 @@ export function AccountReportsPage() {
 
   const totals = filteredItems.reduce(
     (acc, row) => ({
+      requests: acc.requests + row.requests,
       responses: acc.responses + row.responses_served,
       impressions: acc.impressions + row.impressions,
       clicks: acc.clicks + row.clicks,
       revenue: acc.revenue + Number(row.revenue),
     }),
-    { responses: 0, impressions: 0, clicks: 0, revenue: 0 },
+    { requests: 0, responses: 0, impressions: 0, clicks: 0, revenue: 0 },
   );
 
   const exportRows = () => {
@@ -115,6 +140,7 @@ export function AccountReportsPage() {
         { header: "Account", value: (row: AccountDailyReportRow) => row.account_name || row.external_account_key },
         { header: "External Key", value: (row: AccountDailyReportRow) => row.external_account_key },
         { header: "Date", value: (row: AccountDailyReportRow) => row.report_date },
+        { header: "Requests", value: (row: AccountDailyReportRow) => row.requests },
         { header: "Responses", value: (row: AccountDailyReportRow) => row.responses_served },
         { header: "Impressions", value: (row: AccountDailyReportRow) => row.impressions },
         { header: "Clicks", value: (row: AccountDailyReportRow) => row.clicks },
@@ -156,14 +182,13 @@ export function AccountReportsPage() {
           </div>
 
           {isSuperUser && currencies.length > 0 && selectedAccountId && (
-            <div className="field" style={{ minWidth: "160px" }}>
-              <label className="field-label">Account Source Currency</label>
-              <div style={{ display: "flex", gap: "6px" }}>
+            <div style={{ display: "flex", gap: "12px", alignItems: "flex-end", flexWrap: "wrap" }}>
+              <div className="field" style={{ minWidth: "160px" }}>
+                <label className="field-label">Account Source Currency</label>
                 <select
                   className="field-control"
                   value={sourceCurrencyInput}
                   onChange={(e) => setSourceCurrencyInput(e.target.value)}
-                  style={{ maxWidth: "110px" }}
                 >
                   {currencies.map((currency) => (
                     <option key={currency.code} value={currency.code}>
@@ -171,14 +196,28 @@ export function AccountReportsPage() {
                     </option>
                   ))}
                 </select>
-                <button
-                  className="primary-button"
-                  onClick={handleSetSourceCurrency}
-                  disabled={savingSourceCurrency || !sourceCurrencyInput.trim()}
-                >
-                  {savingSourceCurrency ? "..." : "Save"}
-                </button>
               </div>
+              <div className="field" style={{ minWidth: "160px" }}>
+                <label className="field-label">Default Display Currency</label>
+                <select
+                  className="field-control"
+                  value={displayCurrency}
+                  onChange={(e) => setDisplayCurrency(e.target.value)}
+                >
+                  {currencies.map((currency) => (
+                    <option key={currency.code} value={currency.code}>
+                      {currency.code} ({currency.symbol})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                className="primary-button"
+                onClick={handleSetSourceCurrency}
+                disabled={savingCurrencySettings || !sourceCurrencyInput.trim() || !displayCurrency.trim()}
+              >
+                {savingCurrencySettings ? "..." : "Save Currency Settings"}
+              </button>
             </div>
           )}
         </div>
@@ -187,7 +226,7 @@ export function AccountReportsPage() {
           <p
             style={{
               fontSize: "12px",
-              color: currencyMsg.startsWith("Currency set") ? "var(--status-success)" : "var(--status-danger)",
+              color: currencyMsg.startsWith("Currency") ? "var(--status-success)" : "var(--status-danger)",
               margin: 0,
             }}
           >
@@ -196,6 +235,15 @@ export function AccountReportsPage() {
         )}
 
         <div className="filters-row">
+          <TimezoneSelector
+            value={reportTimezone}
+            defaultTimezone={
+              selectedAccountId
+                ? (accounts.find((item) => item.id === selectedAccountId)?.default_display_timezone ?? "UTC")
+                : "UTC"
+            }
+            onChange={setReportTimezone}
+          />
           <div className="field">
             <label className="field-label">Display Currency</label>
             <select
@@ -243,6 +291,14 @@ export function AccountReportsPage() {
           <strong className="stat-value">{formatNumber(filteredItems.length)}</strong>
         </div>
         <div className="stat-card">
+          <span className="stat-label">Timezone</span>
+          <strong className="stat-value" style={{ fontSize: "16px" }}>{resolvedTimezone}</strong>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Requests</span>
+          <strong className="stat-value">{formatNumber(totals.requests)}</strong>
+        </div>
+        <div className="stat-card">
           <span className="stat-label">Responses</span>
           <strong className="stat-value">{formatNumber(totals.responses)}</strong>
         </div>
@@ -267,6 +323,7 @@ export function AccountReportsPage() {
             <tr>
               <th>Account</th>
               <th>Date</th>
+              <th>Requests</th>
               <th>Responses</th>
               <th>Impressions</th>
               <th>Clicks</th>
@@ -279,6 +336,7 @@ export function AccountReportsPage() {
             <>
               <td>{row.account_name || row.external_account_key}</td>
               <td>{row.report_date}</td>
+              <td>{formatNumber(row.requests)}</td>
               <td>{formatNumber(row.responses_served)}</td>
               <td>{formatNumber(row.impressions)}</td>
               <td>{formatNumber(row.clicks)}</td>
@@ -287,8 +345,8 @@ export function AccountReportsPage() {
               <td>{row.currency}</td>
             </>
           )}
-          renderLoading={() => <tr><td colSpan={8} className="empty-cell">Loading...</td></tr>}
-          renderEmpty={() => <tr><td colSpan={8} className="empty-cell">No data. Set dates and click Query.</td></tr>}
+          renderLoading={() => <tr><td colSpan={9} className="empty-cell">Loading...</td></tr>}
+          renderEmpty={() => <tr><td colSpan={9} className="empty-cell">No data. Set dates and click Query.</td></tr>}
         />
       </div>
     </div>

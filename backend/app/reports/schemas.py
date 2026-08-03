@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class OverviewReportRow(BaseModel):
@@ -19,6 +19,8 @@ class OverviewReportRow(BaseModel):
     share_revenue: Decimal
     currency: str = "USD"
     timezone: str = "UTC"
+    data_sources: list[str] = []
+    import_batch_ids: list[int] = []
 
 
 class AccountDailyReportRow(BaseModel):
@@ -34,6 +36,10 @@ class AccountDailyReportRow(BaseModel):
     ecpm: Decimal
     share_revenue: Decimal
     currency: str = "USD"
+    data_source: str | None = None
+    import_batch_id: int | None = None
+    data_sources: list[str] = []
+    import_batch_ids: list[int] = []
 
 
 class SiteDailyReportRow(BaseModel):
@@ -52,6 +58,10 @@ class SiteDailyReportRow(BaseModel):
     ecpm: Decimal
     share_revenue: Decimal
     currency: str = "USD"
+    data_source: str | None = None
+    import_batch_id: int | None = None
+    data_sources: list[str] = []
+    import_batch_ids: list[int] = []
 
 
 class AppPackageDailyReportRow(BaseModel):
@@ -68,6 +78,10 @@ class AppPackageDailyReportRow(BaseModel):
     ecpm: Decimal
     share_revenue: Decimal
     currency: str = "USD"
+    data_source: str | None = None
+    import_batch_id: int | None = None
+    data_sources: list[str] = []
+    import_batch_ids: list[int] = []
 
 
 class LinkDailyReportRow(BaseModel):
@@ -93,6 +107,46 @@ class LinkDailyReportRow(BaseModel):
 class AccountDailyReportListResponse(BaseModel):
     items: list[AccountDailyReportRow]
     timezone: str = "UTC"
+
+
+class PublicAccountDailyReportRow(AccountDailyReportRow):
+    data_source: str | None = Field(default=None, exclude=True)
+    import_batch_id: int | None = Field(default=None, exclude=True)
+    data_sources: list[str] = Field(default_factory=list, exclude=True)
+    import_batch_ids: list[int] = Field(default_factory=list, exclude=True)
+
+
+class PublicAccountDailyReportListResponse(AccountDailyReportListResponse):
+    items: list[PublicAccountDailyReportRow]
+
+
+class PublicSiteDailyReportRow(SiteDailyReportRow):
+    data_source: str | None = Field(default=None, exclude=True)
+    import_batch_id: int | None = Field(default=None, exclude=True)
+    data_sources: list[str] = Field(default_factory=list, exclude=True)
+    import_batch_ids: list[int] = Field(default_factory=list, exclude=True)
+
+
+class PublicSiteDailyReportListResponse(BaseModel):
+    items: list[PublicSiteDailyReportRow]
+    timezone: str = "UTC"
+
+
+class PublicAppPackageDailyReportRow(AppPackageDailyReportRow):
+    data_source: str | None = Field(default=None, exclude=True)
+    import_batch_id: int | None = Field(default=None, exclude=True)
+    data_sources: list[str] = Field(default_factory=list, exclude=True)
+    import_batch_ids: list[int] = Field(default_factory=list, exclude=True)
+
+
+class PublicAppPackageDailyReportListResponse(BaseModel):
+    items: list[PublicAppPackageDailyReportRow]
+    timezone: str = "UTC"
+
+
+class PublicOverviewReportResponse(OverviewReportRow):
+    data_sources: list[str] = Field(default_factory=list, exclude=True)
+    import_batch_ids: list[int] = Field(default_factory=list, exclude=True)
 
 
 class SiteDailyReportListResponse(BaseModel):

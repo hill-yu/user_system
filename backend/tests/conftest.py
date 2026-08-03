@@ -456,6 +456,7 @@ def seeded_report_rows(db_session: Session, seeded_resources: dict[str, object])
     )
     db_session.add(
         SiteDailyReport(
+            is_finalized=True,
             account_id=account.id,
             node_id=node.id,
             site_id=site.id,
@@ -702,6 +703,7 @@ def seeded_scope_only_report_rows(db_session: Session, seeded_linkless_resources
     )
     db_session.add(
         SiteDailyReport(
+            is_finalized=True,
             account_id=account.id,
             node_id=node.id,
             site_id=site.id,

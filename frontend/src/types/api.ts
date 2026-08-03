@@ -218,6 +218,7 @@ export interface SyncRunRequest {
   end_date: string;
   sync_resources: boolean;
   sync_reports: boolean;
+  node_ids?: number[];
 }
 
 export interface SyncJobResponse {
@@ -264,6 +265,8 @@ export interface OverviewReportResponse {
   share_revenue: string;
   currency: string;
   timezone: string;
+  data_sources: string[];
+  import_batch_ids: number[];
 }
 
 export interface AccountDailyReportRow {
@@ -279,6 +282,10 @@ export interface AccountDailyReportRow {
   ecpm: string;
   share_revenue: string;
   currency: string;
+  data_source?: string | null;
+  import_batch_id?: number | null;
+  data_sources: string[];
+  import_batch_ids: number[];
 }
 
 export interface SiteDailyReportRow {
@@ -297,6 +304,10 @@ export interface SiteDailyReportRow {
   ecpm: string;
   share_revenue: string;
   currency: string;
+  data_source?: string | null;
+  import_batch_id?: number | null;
+  data_sources: string[];
+  import_batch_ids: number[];
 }
 
 export interface AccountDailyReportListResponse {
@@ -307,6 +318,38 @@ export interface AccountDailyReportListResponse {
 export interface SiteDailyReportListResponse {
   items: SiteDailyReportRow[];
   timezone: string;
+}
+
+export interface DailyDimensionReportRow {
+  account_id: number;
+  account_name: string;
+  site_id: number | null;
+  site_name: string | null;
+  report_date: string;
+  ad_country_code: string;
+  ad_country_name: string;
+  ad_slot_id: string;
+  ad_slot_name: string;
+  requests: number;
+  responses_served: number;
+  impressions: number;
+  clicks: number;
+  revenue: string;
+  ecpm: string;
+  coverage_rate: string;
+  click_through_rate: string;
+  impression_rate: string;
+  coverage_hours: number;
+  expected_hours: number;
+  is_complete: boolean;
+  currency: string;
+  data_source: string;
+}
+
+export interface DailyDimensionReportListResponse {
+  items: DailyDimensionReportRow[];
+  dimension_data_available: boolean;
+  available_from: string;
 }
 
 export interface AppPackageDailyReportRow {
@@ -323,6 +366,10 @@ export interface AppPackageDailyReportRow {
   ecpm: string;
   share_revenue: string;
   currency: string;
+  data_source?: string | null;
+  import_batch_id?: number | null;
+  data_sources: string[];
+  import_batch_ids: number[];
 }
 
 export interface AppPackageDailyReportListResponse {
@@ -380,3 +427,44 @@ export interface CurrencyInfo {
   name: string;
   symbol: string;
 }
+
+export interface ImportSiteRowInput {
+  external_site_key: string;
+  report_date: string;
+  requests: number;
+  responses_served: number;
+  impressions: number;
+  clicks: number;
+  revenue: string;
+  source_currency: string;
+  source_timezone: string;
+  account_id?: number;
+}
+
+export interface ImportPreviewRequest {
+  source_type: "manual" | "external_api";
+  source_key: string;
+  rows: ImportSiteRowInput[];
+  mappings: Record<string, number>;
+}
+
+export interface ImportStagingRow {
+  id: number;
+  external_site_key: string;
+  mapped_site_id: number | null;
+  mapping_status: string;
+  report_date: string;
+  revenue: string;
+}
+
+export interface ImportBatch {
+  id: number;
+  source_type: string;
+  source_key: string;
+  status: string;
+  created_at: string;
+  confirmed_at: string | null;
+}
+
+export interface ImportPreviewResponse { batch: ImportBatch; rows: ImportStagingRow[]; }
+export interface ImportBatchListResponse { items: ImportBatch[]; }

@@ -20,6 +20,7 @@ import type {
   PermissionBundleResponse,
   PermissionUpdateRequest,
   SiteDailyReportListResponse,
+  DailyDimensionReportListResponse,
   SyncJobDetailResponse,
   SyncJobListResponse,
   SyncJobResponse,
@@ -31,6 +32,10 @@ import type {
   UserRoleUpdateRequest,
   UserStatusUpdateRequest,
   UserUpdateRequest,
+  ImportPreviewRequest,
+  ImportPreviewResponse,
+  ImportBatch,
+  ImportBatchListResponse,
 } from "../types/api";
 
 export interface ApiError extends Error {
@@ -238,6 +243,12 @@ export const api = {
   listSyncJobs: () => request<SyncJobListResponse>("/api/v1/sync/jobs"),
   getSyncJob: (jobId: number) => request<SyncJobDetailResponse>(`/api/v1/sync/jobs/${jobId}`),
 
+  /* Imports */
+  previewImport: (payload: ImportPreviewRequest) => request<ImportPreviewResponse>("/api/v1/imports/preview", { method: "POST", body: JSON.stringify(payload) }),
+  confirmImport: (batchId: number) => request<ImportBatch>(`/api/v1/imports/${batchId}/confirm`, { method: "POST" }),
+  revertImport: (batchId: number) => request<ImportBatch>(`/api/v1/imports/${batchId}/revert`, { method: "POST" }),
+  listImportHistory: () => request<ImportBatchListResponse>("/api/v1/imports/history"),
+
   /* Reports */
   getOverviewReport: (
     startDate: string,
@@ -279,6 +290,36 @@ export const api = {
         site_id: siteId,
         display_currency: displayCurrency,
         timezone,
+      })}`,
+    ),
+  listAccountDailyDimensions: (
+    startDate: string,
+    endDate: string,
+    accountId?: number | null,
+    adCountryCode?: string | null,
+    adSlotId?: string | null,
+  ) =>
+    request<DailyDimensionReportListResponse>(
+      `/api/v1/reports/account-daily-dimensions?${buildDateRangeParams(startDate, endDate, {
+        account_id: accountId,
+        ad_country_code: adCountryCode,
+        ad_slot_id: adSlotId,
+      })}`,
+    ),
+  listSiteDailyDimensions: (
+    startDate: string,
+    endDate: string,
+    accountId?: number | null,
+    siteId?: number | null,
+    adCountryCode?: string | null,
+    adSlotId?: string | null,
+  ) =>
+    request<DailyDimensionReportListResponse>(
+      `/api/v1/reports/site-daily-dimensions?${buildDateRangeParams(startDate, endDate, {
+        account_id: accountId,
+        site_id: siteId,
+        ad_country_code: adCountryCode,
+        ad_slot_id: adSlotId,
       })}`,
     ),
   listAppPackageDailyReports: (

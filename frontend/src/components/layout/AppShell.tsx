@@ -33,6 +33,9 @@ export function AppShell() {
               Users
             </NavLink>
           )}
+          {(isSuperUser || isAdmin) && (
+            <NavLink to="/imports" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>Manual Imports</NavLink>
+          )}
           {isAdmin && (
             <NavLink to="/users" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
               Users
@@ -69,6 +72,9 @@ export function AppShell() {
           </NavLink>
           <NavLink to="/reports/site" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
             Site Reports
+          </NavLink>
+          <NavLink to="/reports/dimensions" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+            Dimension Reports
           </NavLink>
         </nav>
         <div className="sidebar-footer">

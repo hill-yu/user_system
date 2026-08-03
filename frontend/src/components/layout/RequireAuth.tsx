@@ -1,4 +1,5 @@
-﻿import { Navigate } from "react-router-dom";
+import { Fragment } from "react";
+import { Navigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 
 export function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -12,5 +13,5 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
     return <Navigate to="/login" replace />;
   }
 
-  return <>{children}</>;
+  return <Fragment key={`${user.id}:${user.role}`}>{children}</Fragment>;
 }

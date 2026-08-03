@@ -5,6 +5,8 @@ from datetime import date, datetime, timezone
 from fastapi.testclient import TestClient
 from app.models.site_daily_report import SiteDailyReport
 from app.models.site_hourly_report import SiteHourlyReport
+from app.models.import_batch import ImportBatch
+from app.models.imported_site_report import ImportedSiteReport
 from app.models.user_account_permission import UserAccountPermission
 from app.models.user_node_permission import UserNodePermission
 from app.models.user_site_permission import UserSitePermission
@@ -367,6 +369,7 @@ def test_site_daily_prefers_authoritative_daily_after_full_day_cutover(
 ) -> None:
     db_session.add(
         SiteDailyReport(
+            is_finalized=True,
             account_id=seeded_resources["account"].id,
             node_id=seeded_resources["node"].id,
             site_id=seeded_resources["site"].id,
@@ -408,6 +411,7 @@ def test_site_daily_keeps_hourly_rollup_for_non_default_timezone(
 ) -> None:
     db_session.add(
         SiteDailyReport(
+            is_finalized=True,
             account_id=seeded_resources["account"].id,
             node_id=seeded_resources["node"].id,
             site_id=seeded_resources["site"].id,
@@ -440,6 +444,94 @@ def test_site_daily_keeps_hourly_rollup_for_non_default_timezone(
     assert item["revenue"] == "42.000000"
 
 
+def test_site_daily_uses_complete_import_when_mid_platform_hourly_is_partial(
+    client: TestClient,
+    super_headers: dict[str, str],
+    seeded_resources: dict[str, object],
+    db_session,
+) -> None:
+    account = seeded_resources["account"]
+    node = seeded_resources["node"]
+    site = seeded_resources["site"]
+    batch = ImportBatch(source_type="manual", source_key="coverage-fixture", status="confirmed")
+    db_session.add(batch)
+    db_session.flush()
+    db_session.add_all(
+        [
+            SiteHourlyReport(
+                account_id=account.id, node_id=node.id, site_id=site.id,
+                report_time_utc=datetime(2026, 5, 20, 0, 0, tzinfo=timezone.utc),
+                source_timezone="UTC", currency="USD", ad_country_code="", ad_slot_id="",
+                requests=10, responses_served=10, impressions=10, clicks=1, revenue="1", ecpm="100",
+            ),
+            ImportedSiteReport(
+                import_batch_id=batch.id, account_id=account.id, node_id=node.id, site_id=site.id,
+                report_date=date(2026, 5, 20), source_type="manual", source_key="coverage-fixture",
+                requests=240, responses_served=240, impressions=2400, clicks=24, revenue="240", source_currency="USD",
+                source_timezone="UTC", is_active=True,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    response = client.get(
+        f"/api/v1/reports/site-daily?start_date=2026-05-20&end_date=2026-05-20&site_id={site.id}",
+        headers=super_headers,
+    )
+
+    assert response.status_code == 200
+    item = response.json()["items"][0]
+    assert item["requests"] == 240
+    assert item["revenue"] == "240.000000"
+    assert "data_source" not in item
+
+
+def test_viewer_account_daily_merges_daily_and_hourly_sites_without_losing_either(
+    client: TestClient, viewer_headers: dict[str, str], seeded_resources: dict[str, object],
+    seeded_viewer_site_permission, seeded_admin_site_permission, db_session,
+) -> None:
+    account = seeded_resources["account"]
+    node = seeded_resources["node"]
+    site_a = seeded_resources["site"]
+    from app.models.managed_site import ManagedSite
+    from app.models.user_site_permission import UserSitePermission
+    site_b = ManagedSite(account_id=account.id, node_id=node.id, site_name="hourly-only.example.com", status="active")
+    db_session.add(site_b)
+    db_session.flush()
+    db_session.add_all(
+        [
+            # A child cannot see a site its parent has not granted.  Give both
+            # levels the new site so this test exercises report-source merging,
+            # rather than hierarchy filtering.
+            UserSitePermission(
+                user_id=seeded_viewer_site_permission.user_id,
+                site_id=site_b.id,
+                can_view=True,
+                settlement_ratio="1",
+                revenue_share_ratio="1",
+            ),
+            UserSitePermission(
+                user_id=seeded_admin_site_permission.user_id,
+                site_id=site_b.id,
+                can_view=True,
+                settlement_ratio="1",
+                revenue_share_ratio="1",
+            ),
+        ]
+    )
+    db_session.add(SiteDailyReport(account_id=account.id, node_id=node.id, site_id=site_a.id, report_date=date(2026, 5, 21), requests=100, responses_served=100, impressions=1000, clicks=10, revenue="100", ecpm="100", is_finalized=True))
+    db_session.add(SiteHourlyReport(account_id=account.id, node_id=node.id, site_id=site_b.id, report_time_utc=datetime(2026, 5, 21, 0, tzinfo=timezone.utc), source_timezone="UTC", currency="USD", ad_country_code="", ad_slot_id="", requests=20, responses_served=20, impressions=200, clicks=2, revenue="20", ecpm="100"))
+    db_session.commit()
+    response = client.get(f"/api/v1/reports/account-daily?start_date=2026-05-21&end_date=2026-05-21&account_id={account.id}", headers=viewer_headers)
+    assert response.status_code == 200
+    assert response.json()["items"][0]["requests"] == 120
+    # Requests remain raw, while the existing viewer settlement ratio applies
+    # to site A only: 100 * 0.85 + 20 * 1.00.
+    assert response.json()["items"][0]["revenue"] == "105.000000"
+    assert "data_source" not in response.json()["items"][0]
+    assert "import_batch_id" not in response.json()["items"][0]
+
+
 def test_authoritative_daily_accepts_timezone_with_same_business_day_window(
     client: TestClient,
     super_headers: dict[str, str],
@@ -453,6 +545,7 @@ def test_authoritative_daily_accepts_timezone_with_same_business_day_window(
     db_session.add(account)
     db_session.add(
         SiteDailyReport(
+            is_finalized=True,
             account_id=account.id,
             node_id=seeded_resources["node"].id,
             site_id=seeded_resources["site"].id,
@@ -519,7 +612,7 @@ def test_super_user_can_view_app_package_daily_reports(
     assert payload["items"][0]["revenue"] == "150.000000"
 
 
-def test_viewer_app_package_daily_report_uses_app_package_permission_even_without_site_permission(
+def test_viewer_app_package_daily_report_requires_site_permission_in_addition_to_package_permission(
     client: TestClient,
     viewer_headers: dict[str, str],
     seeded_report_rows,
@@ -533,9 +626,7 @@ def test_viewer_app_package_daily_report_uses_app_package_permission_even_withou
 
     assert response.status_code == 200
     payload = response.json()
-    assert len(payload["items"]) == 1
-    assert payload["items"][0]["app_package_id"] == seeded_app_packages["package_a"].id
-    assert payload["items"][0]["revenue"] == "150.000000"
+    assert payload["items"] == []
 
 
 def test_app_package_daily_report_respects_historical_binding_dates(
@@ -570,6 +661,7 @@ def test_app_package_daily_report_respects_historical_binding_dates(
     )
     db_session.add(
         SiteDailyReport(
+            is_finalized=True,
             account_id=seeded_resources["account"].id,
             node_id=seeded_resources["node"].id,
             site_id=seeded_resources["site"].id,

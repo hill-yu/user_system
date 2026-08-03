@@ -41,6 +41,9 @@ export function DashboardPage() {
   };
 
   useEffect(() => {
+    setOverview(null);
+    setError("");
+    setLastSyncTime(null);
     api.listSyncJobs().then((jobs) => {
       const successJobs = jobs.items.filter((j) => j.status === "success");
       if (successJobs.length > 0) {
@@ -53,7 +56,7 @@ export function DashboardPage() {
         void loadOverview(defaults.startDate, defaults.endDate);
       }
     }).catch(() => void loadOverview(defaults.startDate, defaults.endDate));
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     api.listSyncJobs().then((jobs) => {
@@ -62,7 +65,7 @@ export function DashboardPage() {
         setLastSyncTime(ok[0].finished_at || ok[0].created_at);
       }
     }).catch(() => {});
-  }, []);
+  }, [user?.id]);
 
   const exportOverview = () => {
     if (!overview) {
@@ -77,6 +80,7 @@ export function DashboardPage() {
         { header: "Accounts", value: (row) => row.account_count },
         { header: "Sites", value: (row) => row.site_count },
         { header: "Links", value: (row) => row.link_count },
+        { header: "Requests", value: (row) => row.requests },
         { header: "Responses", value: (row) => row.responses_served },
         { header: "Impressions", value: (row) => row.impressions },
         { header: "Clicks", value: (row) => row.clicks },
@@ -127,19 +131,27 @@ export function DashboardPage() {
       <div className="stats-grid">
         <div className="stat-card">
           <span className="stat-label">Accounts</span>
-          <strong className="stat-value">{overview ? formatNumber(overview.account_count) : "--"}</strong>
+          <strong className="stat-value">
+            {loading ? <span className="skeleton skeleton-value" style={{display:"inline-block"}} /> : overview ? formatNumber(overview.account_count) : "--"}
+          </strong>
         </div>
         <div className="stat-card">
           <span className="stat-label">Sites</span>
-          <strong className="stat-value">{overview ? formatNumber(overview.site_count) : "--"}</strong>
+          <strong className="stat-value">
+            {loading ? <span className="skeleton skeleton-value" style={{display:"inline-block"}} /> : overview ? formatNumber(overview.site_count) : "--"}
+          </strong>
         </div>
         <div className="stat-card">
           <span className="stat-label">Links</span>
-          <strong className="stat-value">{user?.role !== "viewer" && overview ? formatNumber(overview.link_count) : "--"}</strong>
+          <strong className="stat-value">
+            {loading ? <span className="skeleton skeleton-value" style={{display:"inline-block"}} /> : user?.role !== "viewer" && overview ? formatNumber(overview.link_count) : "--"}
+          </strong>
         </div>
         <div className="stat-card">
           <span className="stat-label">Revenue</span>
-          <strong className="stat-value">{overview ? formatRevenue(overview.revenue) : "--"}</strong>
+          <strong className="stat-value">
+            {loading ? <span className="skeleton skeleton-value" style={{display:"inline-block"}} /> : overview ? formatRevenue(overview.revenue) : "--"}
+          </strong>
         </div>
       </div>
 
@@ -150,6 +162,10 @@ export function DashboardPage() {
         </div>
         <div className="section-card-body">
           <dl className="meta-list">
+            <div>
+              <dt>Requests</dt>
+              <dd>{overview ? formatNumber(overview.requests) : "--"}</dd>
+            </div>
             <div>
               <dt>Responses</dt>
               <dd>{overview ? formatNumber(overview.responses_served) : "--"}</dd>

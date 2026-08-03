@@ -26,14 +26,25 @@ function buildDefaultSitePermission(siteId: number): SitePermissionResponse {
 }
 
 function normalizePermissions(permissions: PermissionBundleResponse): PermissionBundleResponse {
-  const existingIds = new Set(permissions.site_permission_rows.map((item) => item.site_id));
-  const missingRows = permissions.site_permissions
+  const accountPermissions = permissions.account_permissions ?? [];
+  const nodePermissions = permissions.node_permissions ?? [];
+  const appPackagePermissions = permissions.app_package_permissions ?? [];
+  const sitePermissions = permissions.site_permissions ?? [];
+  const sitePermissionRows = permissions.site_permission_rows ?? [];
+  const linkPermissions = permissions.link_permissions ?? [];
+  const existingIds = new Set(sitePermissionRows.map((item) => item.site_id));
+  const missingRows = sitePermissions
     .filter((siteId) => !existingIds.has(siteId))
     .map((siteId) => buildDefaultSitePermission(siteId));
 
   return {
     ...permissions,
-    site_permission_rows: [...permissions.site_permission_rows, ...missingRows],
+    account_permissions: accountPermissions,
+    node_permissions: nodePermissions,
+    app_package_permissions: appPackagePermissions,
+    site_permissions: sitePermissions,
+    site_permission_rows: [...sitePermissionRows, ...missingRows],
+    link_permissions: linkPermissions,
   };
 }
 
@@ -68,7 +79,9 @@ function buildSavePayload(current: PermissionBundleResponse, sites: ManagedSiteR
   return {
     account_permissions: current.account_permissions.map((accountId) => ({ account_id: accountId })),
     node_permissions: current.node_permissions.map((nodeId) => ({ node_id: nodeId })),
-    app_package_permissions: current.app_package_permissions.map((appPackageId) => ({ app_package_id: appPackageId })),
+    ...(current.app_package_permissions.length
+      ? { app_package_permissions: current.app_package_permissions.map((appPackageId) => ({ app_package_id: appPackageId })) }
+      : {}),
     site_permissions: current.site_permission_rows
       .filter((item) => selectedSiteIds.has(item.site_id))
       .map((item) => ({
@@ -107,10 +120,10 @@ export function PermissionsPage() {
           ? usersResult.items
           : usersResult.items.filter((u) => u.parent_user_id === currentUser?.id || u.id === currentUser?.id);
         setUsers(filteredUsers);
-        setAccounts(resourcesResult.accounts);
-        setNodes(resourcesResult.nodes);
-        setSites(resourcesResult.sites);
-        setAppPackages(resourcesResult.app_packages);
+        setAccounts(resourcesResult.accounts ?? []);
+        setNodes(resourcesResult.nodes ?? []);
+        setSites(resourcesResult.sites ?? []);
+        setAppPackages(resourcesResult.app_packages ?? []);
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : "Failed to load permission resources");

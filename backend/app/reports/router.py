@@ -15,7 +15,7 @@ from . import schemas, service
 router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
 
 
-@router.get("/overview", response_model=schemas.OverviewReportResponse)
+@router.get("/overview", response_model=schemas.PublicOverviewReportResponse)
 def overview(
     start_date: date = Query(...),
     end_date: date = Query(...),
@@ -23,7 +23,7 @@ def overview(
     timezone: str | None = Query(default=None),
     current_user: User = Depends(require_roles("super_user", "admin", "viewer")),
     db: Session = Depends(get_db),
-) -> schemas.OverviewReportResponse:
+) -> schemas.PublicOverviewReportResponse:
     return service.get_overview_report(
         db,
         user=current_user,
@@ -34,7 +34,7 @@ def overview(
     )
 
 
-@router.get("/account-daily", response_model=schemas.AccountDailyReportListResponse)
+@router.get("/account-daily", response_model=schemas.PublicAccountDailyReportListResponse)
 def account_daily(
     start_date: date = Query(...),
     end_date: date = Query(...),
@@ -43,7 +43,7 @@ def account_daily(
     timezone: str | None = Query(default=None),
     current_user: User = Depends(require_roles("super_user", "admin", "viewer")),
     db: Session = Depends(get_db),
-) -> schemas.AccountDailyReportListResponse:
+) -> schemas.PublicAccountDailyReportListResponse:
     return service.list_account_daily_reports(
         db,
         user=current_user,
@@ -55,7 +55,7 @@ def account_daily(
     )
 
 
-@router.get("/site-daily", response_model=schemas.SiteDailyReportListResponse)
+@router.get("/site-daily", response_model=schemas.PublicSiteDailyReportListResponse)
 def site_daily(
     start_date: date = Query(...),
     end_date: date = Query(...),
@@ -65,7 +65,7 @@ def site_daily(
     timezone: str | None = Query(default=None),
     current_user: User = Depends(require_roles("super_user", "admin", "viewer")),
     db: Session = Depends(get_db),
-) -> schemas.SiteDailyReportListResponse:
+) -> schemas.PublicSiteDailyReportListResponse:
     return service.list_site_daily_reports(
         db,
         user=current_user,
@@ -78,7 +78,7 @@ def site_daily(
     )
 
 
-@router.get("/app-package-daily", response_model=schemas.AppPackageDailyReportListResponse)
+@router.get("/app-package-daily", response_model=schemas.PublicAppPackageDailyReportListResponse)
 def app_package_daily(
     start_date: date = Query(...),
     end_date: date = Query(...),
@@ -87,7 +87,7 @@ def app_package_daily(
     timezone: str | None = Query(default=None),
     current_user: User = Depends(require_roles("super_user", "admin", "viewer")),
     db: Session = Depends(get_db),
-) -> schemas.AppPackageDailyReportListResponse:
+) -> schemas.PublicAppPackageDailyReportListResponse:
     return service.list_app_package_daily_reports(
         db,
         user=current_user,

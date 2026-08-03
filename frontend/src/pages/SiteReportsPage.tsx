@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
+import { useAuth } from "../contexts/AuthContext";
 import { downloadCsv } from "../lib/csv";
 import { api } from "../lib/api";
 import { formatEcpm, formatNumber, formatRevenue } from "../lib/format";
+import { resolveSiteReportDefaults } from "../lib/reportDefaults";
 import { PaginatedTable } from "../components/ui/PaginatedTable";
 import { DateShortcuts } from "../components/ui/DateShortcuts";
-import type { ManagedAccountResource, ManagedSiteResource, SiteDailyReportRow } from "../types/api";
+import { TimezoneSelector } from "../components/ui/TimezoneSelector";
+import type { CurrencyInfo, ManagedAccountResource, ManagedSiteResource, SiteDailyReportRow } from "../types/api";
 
 export function SiteReportsPage() {
+  const { user } = useAuth();
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [items, setItems] = useState<SiteDailyReportRow[]>([]);
@@ -17,8 +21,21 @@ export function SiteReportsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [resourceError, setResourceError] = useState("");
+  const [currencies, setCurrencies] = useState<CurrencyInfo[]>([]);
+  const [displayCurrency, setDisplayCurrency] = useState("USD");
+  const [reportTimezone, setReportTimezone] = useState("UTC");
+  const [resolvedTimezone, setResolvedTimezone] = useState("UTC");
 
   useEffect(() => {
+    setItems([]);
+    setAccounts([]);
+    setSites([]);
+    setSelectedAccountId(null);
+    setSelectedSiteId(null);
+    setError("");
+    setResourceError("");
+    setResolvedTimezone("UTC");
+
     api.listResources()
       .then((res) => {
         setAccounts(res.accounts);
@@ -27,7 +44,30 @@ export function SiteReportsPage() {
       .catch((err: unknown) => {
         setResourceError(err instanceof Error ? err.message : "Failed to load resources");
       });
-  }, []);
+
+    api.listCurrencies()
+      .then(setCurrencies)
+      .catch(() => {
+        setCurrencies([
+          { code: "USD", name: "US Dollar", symbol: "$" },
+          { code: "CNY", name: "Chinese Yuan", symbol: "CNY" },
+          { code: "HKD", name: "Hong Kong Dollar", symbol: "HKD" },
+          { code: "GBP", name: "British Pound", symbol: "GBP" },
+          { code: "EUR", name: "Euro", symbol: "EUR" },
+        ]);
+      });
+  }, [user?.id]);
+
+  useEffect(() => {
+    const defaults = resolveSiteReportDefaults({
+      accounts,
+      sites,
+      selectedAccountId,
+      selectedSiteId,
+    });
+    setDisplayCurrency(defaults.displayCurrency);
+    setReportTimezone(defaults.reportTimezone);
+  }, [selectedAccountId, selectedSiteId, accounts, sites]);
 
   const filteredSites = useMemo(
     () => (selectedAccountId ? sites.filter((site) => site.account_id === selectedAccountId) : sites),
@@ -50,12 +90,13 @@ export function SiteReportsPage() {
 
   const totals = filteredItems.reduce(
     (acc, row) => ({
+      requests: acc.requests + row.requests,
       responses: acc.responses + row.responses_served,
       impressions: acc.impressions + row.impressions,
       clicks: acc.clicks + row.clicks,
       revenue: acc.revenue + Number(row.revenue),
     }),
-    { responses: 0, impressions: 0, clicks: 0, revenue: 0 },
+    { requests: 0, responses: 0, impressions: 0, clicks: 0, revenue: 0 },
   );
 
   const load = async () => {
@@ -66,8 +107,16 @@ export function SiteReportsPage() {
     setLoading(true);
     setError("");
     try {
-      const data = await api.listSiteDailyReports(startDate, endDate, selectedAccountId, selectedSiteId);
+      const data = await api.listSiteDailyReports(
+        startDate,
+        endDate,
+        selectedAccountId,
+        selectedSiteId,
+        displayCurrency,
+        reportTimezone,
+      );
       setItems(data.items);
+      setResolvedTimezone(data.timezone);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load reports");
     } finally {
@@ -87,6 +136,7 @@ export function SiteReportsPage() {
         { header: "Node", value: (row: SiteDailyReportRow) => row.node_account_key },
         { header: "Site", value: (row: SiteDailyReportRow) => row.site_name },
         { header: "Date", value: (row: SiteDailyReportRow) => row.report_date },
+        { header: "Requests", value: (row: SiteDailyReportRow) => row.requests },
         { header: "Responses", value: (row: SiteDailyReportRow) => row.responses_served },
         { header: "Impressions", value: (row: SiteDailyReportRow) => row.impressions },
         { header: "Clicks", value: (row: SiteDailyReportRow) => row.clicks },
@@ -147,6 +197,25 @@ export function SiteReportsPage() {
         </div>
 
         <div className="filters-row">
+          <TimezoneSelector
+            value={reportTimezone}
+            defaultTimezone={reportTimezone}
+            onChange={setReportTimezone}
+          />
+          <div className="field">
+            <label className="field-label">Display Currency</label>
+            <select
+              className="field-control"
+              value={displayCurrency}
+              onChange={(e) => setDisplayCurrency(e.target.value)}
+            >
+              {currencies.map((currency) => (
+                <option key={currency.code} value={currency.code}>
+                  {currency.code} ({currency.symbol})
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="field">
             <label className="field-label">Start Date</label>
             <input className="field-control" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
@@ -180,6 +249,14 @@ export function SiteReportsPage() {
           <strong className="stat-value">{formatNumber(filteredItems.length)}</strong>
         </div>
         <div className="stat-card">
+          <span className="stat-label">Timezone</span>
+          <strong className="stat-value" style={{ fontSize: "16px" }}>{resolvedTimezone}</strong>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Requests</span>
+          <strong className="stat-value">{formatNumber(totals.requests)}</strong>
+        </div>
+        <div className="stat-card">
           <span className="stat-label">Responses</span>
           <strong className="stat-value">{formatNumber(totals.responses)}</strong>
         </div>
@@ -206,6 +283,7 @@ export function SiteReportsPage() {
               <th>Node</th>
               <th>Site</th>
               <th>Date</th>
+              <th>Requests</th>
               <th>Responses</th>
               <th>Impressions</th>
               <th>Clicks</th>
@@ -220,6 +298,7 @@ export function SiteReportsPage() {
               <td>{row.node_account_key}</td>
               <td>{row.site_name}</td>
               <td>{row.report_date}</td>
+              <td>{formatNumber(row.requests)}</td>
               <td>{formatNumber(row.responses_served)}</td>
               <td>{formatNumber(row.impressions)}</td>
               <td>{formatNumber(row.clicks)}</td>
@@ -230,14 +309,14 @@ export function SiteReportsPage() {
           )}
           renderLoading={() => (
             <tr>
-              <td colSpan={10} className="empty-cell">
+              <td colSpan={11} className="empty-cell">
                 Loading...
               </td>
             </tr>
           )}
           renderEmpty={() => (
             <tr>
-              <td colSpan={10} className="empty-cell">
+              <td colSpan={11} className="empty-cell">
                 No data. Set dates and click Query.
               </td>
             </tr>

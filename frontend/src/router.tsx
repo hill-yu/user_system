@@ -13,6 +13,8 @@ import { AppPackagesPage } from "./pages/AppPackagesPage";
 import { SiteReportsPage } from "./pages/SiteReportsPage";
 import { ChangePasswordPage } from "./pages/ChangePasswordPage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
+import { ImportsPage } from "./pages/ImportsPage";
+import { DimensionReportsPage } from "./pages/DimensionReportsPage";
 
 const basename = import.meta.env.PROD ? "/user-system" : undefined;
 
@@ -32,11 +34,13 @@ const routes: RouteObject[] = [
       { path: "permissions", element: <PermissionsPage /> },
       { path: "app-packages", element: <AppPackagesPage /> },
       { path: "sync", element: <SyncJobsPage /> },
+      { path: "imports", element: <ImportsPage /> },
       { path: "audit", element: <AuditLogsPage /> },
       { path: "change-password", element: <ChangePasswordPage /> },
       { path: "reports/account", element: <AccountReportsPage /> },
       { path: "reports/app-package", element: <AppPackageReportsPage /> },
       { path: "reports/site", element: <SiteReportsPage /> },
+      { path: "reports/dimensions", element: <DimensionReportsPage /> },
     ],
   },
 ];

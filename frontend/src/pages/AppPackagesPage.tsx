@@ -43,9 +43,9 @@ export function AppPackagesPage() {
         api.listAppPackages(),
         api.listAppPackageBindings(),
       ]);
-      setSites(resources.sites);
-      setAppPackages(packageResult.items);
-      setBindings(bindingResult.items);
+      setSites(resources.sites ?? []);
+      setAppPackages(packageResult.items ?? []);
+      setBindings(bindingResult.items ?? []);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load app packages");
     } finally {

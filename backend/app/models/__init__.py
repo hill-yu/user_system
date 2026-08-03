@@ -1,10 +1,16 @@
 from app.models.app_package import AppPackage
 from app.models.app_package_site_binding import AppPackageSiteBinding
 from app.models.account_daily_report import AccountDailyReport
+from app.models.account_daily_dimension_report import AccountDailyDimensionReport
 from app.models.account_hourly_report import AccountHourlyReport
 from app.models.audit_log import AuditLog
 from app.models.link_daily_report import LinkDailyReport
 from app.models.site_daily_report import SiteDailyReport
+from app.models.site_daily_dimension_report import SiteDailyDimensionReport
+from app.models.import_batch import ImportBatch
+from app.models.import_staging_row import ImportStagingRow
+from app.models.external_resource_mapping import ExternalResourceMapping
+from app.models.imported_site_report import ImportedSiteReport
 from app.models.site_hourly_report import SiteHourlyReport
 from app.models.managed_account import ManagedAccount
 from app.models.managed_link import ManagedLink
@@ -28,6 +34,10 @@ __all__ = [
     "AuditLog",
     "LinkDailyReport",
     "ManagedAccount",
+    "ImportBatch",
+    "ImportStagingRow",
+    "ExternalResourceMapping",
+    "ImportedSiteReport",
     "ManagedLink",
     "ManagedNode",
     "ManagedSite",

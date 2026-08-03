@@ -19,6 +19,30 @@ describe('api client', () => {
     vi.unstubAllGlobals();
   });
 
+  it('builds permission-filtered dimension report URLs', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ items: [], dimension_data_available: true, available_from: '2026-08-02' }),
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    await api.listAccountDailyDimensions('2026-08-02', '2026-08-03', 7, 'US', 'slot-1');
+    await api.listSiteDailyDimensions('2026-08-02', '2026-08-03', 7, 12, 'US', 'slot-1');
+
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('/api/v1/reports/account-daily-dimensions?start_date=2026-08-02&end_date=2026-08-03&account_id=7&ad_country_code=US&ad_slot_id=slot-1'),
+      expect.anything(),
+    );
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining('/api/v1/reports/site-daily-dimensions?start_date=2026-08-02&end_date=2026-08-03&account_id=7&site_id=12&ad_country_code=US&ad_slot_id=slot-1'),
+      expect.anything(),
+    );
+    vi.unstubAllGlobals();
+  });
+
   it('includes account and display currency filters for account daily reports', async () => {
     const fetchSpy = vi.fn().mockResolvedValue({
       ok: true,
@@ -224,6 +248,53 @@ describe('api client', () => {
     vi.unstubAllGlobals();
   });
 
+  it('sends node_ids in sync payload when provided', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          id: 1,
+          triggered_by_user_id: 1,
+          sync_type: 'single_day',
+          start_date: '2026-05-14',
+          end_date: '2026-05-14',
+          status: 'success',
+          error_message: null,
+          started_at: null,
+          finished_at: null,
+          created_at: '2026-05-14T00:00:00',
+        }),
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    await api.runSync({
+      sync_mode: 'single_day',
+      start_date: '2026-05-14',
+      end_date: '2026-05-14',
+      sync_resources: true,
+      sync_reports: true,
+      node_ids: [3, 8],
+    });
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/sync/run'),
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          sync_mode: 'single_day',
+          start_date: '2026-05-14',
+          end_date: '2026-05-14',
+          sync_resources: true,
+          sync_reports: true,
+          node_ids: [3, 8],
+        }),
+      }),
+    );
+
+    vi.unstubAllGlobals();
+  });
+
   it('sends patch payload for account currency updates', async () => {
     const fetchSpy = vi.fn().mockResolvedValue({
       ok: true,
@@ -251,6 +322,18 @@ describe('api client', () => {
       }),
     );
 
+    vi.unstubAllGlobals();
+  });
+
+  it('previews and confirms manual imports through the import endpoints', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve({ id: 8, status: 'preview' }) });
+    vi.stubGlobal('fetch', fetchSpy);
+    const payload = { source_type: 'manual' as const, source_key: 'manual-ui', rows: [], mappings: {} };
+
+    await api.previewImport(payload);
+    await api.confirmImport(8);
+    expect(fetchSpy).toHaveBeenNthCalledWith(1, expect.stringContaining('/api/v1/imports/preview'), expect.objectContaining({ method: 'POST' }));
+    expect(fetchSpy).toHaveBeenNthCalledWith(2, expect.stringContaining('/api/v1/imports/8/confirm'), expect.objectContaining({ method: 'POST' }));
     vi.unstubAllGlobals();
   });
 

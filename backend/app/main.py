@@ -6,7 +6,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.app_packages.router import router as app_packages_router
 from app.audit.router import router as audit_router
 from app.auth.router import router as auth_router
+from app.imports.router import router as imports_router
 from app.config import get_settings
+from app.dimension_reports.router import router as dimension_reports_router
 from app.permissions.router import router as permissions_router
 from app.reports.router import router as reports_router
 from app.resources.router import router as resources_router
@@ -41,6 +43,8 @@ def create_app() -> FastAPI:
     application.include_router(audit_router)
     application.include_router(app_packages_router)
     application.include_router(auth_router)
+    application.include_router(imports_router)
+    application.include_router(dimension_reports_router)
     application.include_router(permissions_router)
     application.include_router(reports_router)
     application.include_router(resources_router)

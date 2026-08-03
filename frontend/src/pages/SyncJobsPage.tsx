@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { StatusBadge } from "../components/ui/StatusBadge";
-import type { SyncJobDetailResponse, SyncJobResponse } from "../types/api";
+import type { ManagedNodeResource, SyncJobDetailResponse, SyncJobResponse } from "../types/api";
 import { formatDate, formatDatetime } from "../lib/format";
 import { DateShortcuts } from "../components/ui/DateShortcuts";
 
@@ -23,6 +23,8 @@ export function SyncJobsPage() {
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState("");
   const [syncResult, setSyncResult] = useState<string | null>(null);
+  const [nodes, setNodes] = useState<ManagedNodeResource[]>([]);
+  const [selectedNodeIds, setSelectedNodeIds] = useState<number[]>([]);
 
   const loadJobs = async () => {
     setLoading(true);
@@ -53,6 +55,18 @@ export function SyncJobsPage() {
 
   useEffect(() => {
     void loadJobs();
+  }, []);
+
+  useEffect(() => {
+    const loadResources = async () => {
+      try {
+        const data = await api.listResources();
+        setNodes(data.nodes);
+      } catch {
+        setNodes([]);
+      }
+    };
+    void loadResources();
   }, []);
 
   const activeJob = useMemo(
@@ -98,6 +112,7 @@ export function SyncJobsPage() {
         end_date: effectiveEndDate,
         sync_resources: syncResources,
         sync_reports: syncReports,
+        node_ids: selectedNodeIds.length > 0 ? selectedNodeIds : undefined,
       });
       setSyncResult(`Sync job #${result.id} triggered with status "${result.status}".`);
       await loadJobs();
@@ -161,6 +176,26 @@ export function SyncJobsPage() {
               <label>
                 <input type="checkbox" checked={syncReports} onChange={(e) => setSyncReports(e.target.checked)} /> Sync Reports
               </label>
+            </div>
+
+            <div className="field">
+              <label className="field-label">Nodes</label>
+              <select
+                className="field-control"
+                multiple
+                value={selectedNodeIds.map(String)}
+                onChange={(e) => {
+                  const values = Array.from(e.target.selectedOptions, (option) => Number(option.value));
+                  setSelectedNodeIds(values);
+                }}
+                style={{ minHeight: 140 }}
+              >
+                {nodes.map((node) => (
+                  <option key={node.id} value={node.id}>
+                    {node.node_account_key} / {node.node_name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {syncError && <p className="login-error">{syncError}</p>}

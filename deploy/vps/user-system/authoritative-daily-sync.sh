@@ -69,7 +69,7 @@ for node in nodes:
         report_date = local_today - timedelta(days=offset)
         ready_at = datetime.combine(
             report_date + timedelta(days=1),
-            time(2, 0),
+            time(5, 0),
             tzinfo=account_timezone,
         ).astimezone(timezone.utc)
         if now_utc < ready_at:

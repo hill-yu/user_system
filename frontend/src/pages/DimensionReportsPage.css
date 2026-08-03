@@ -1,0 +1,26 @@
+.segmented-control {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(72px, 1fr));
+  min-height: 42px;
+  border: 1px solid var(--border-standard);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.segmented-control button {
+  border: 0;
+  border-radius: 0;
+  padding: 0 14px;
+  background: var(--surface-elevated);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.segmented-control button + button {
+  border-left: 1px solid var(--border-standard);
+}
+
+.segmented-control button.active {
+  background: var(--accent);
+  color: #fff;
+}

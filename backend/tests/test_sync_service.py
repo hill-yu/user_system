@@ -1099,6 +1099,7 @@ def test_sync_falls_back_to_daily_reports_when_hourly_is_empty(
                         "revenue": 10.5,
                         "ecpm": 131.25,
                         "source_run_id": 900,
+                        "is_finalized": True,
                     }
                 ]
             },
@@ -1120,6 +1121,7 @@ def test_sync_falls_back_to_daily_reports_when_hourly_is_empty(
                         "revenue": 10.5,
                         "ecpm": 131.25,
                         "source_run_id": 900,
+                        "is_finalized": True,
                     }
                 ]
             },
@@ -1141,6 +1143,7 @@ def test_sync_falls_back_to_daily_reports_when_hourly_is_empty(
                         "revenue": 10.5,
                         "ecpm": 131.25,
                         "source_run_id": 900,
+                        "is_finalized": True,
                     }
                 ]
             },
@@ -1377,6 +1380,7 @@ def test_sync_replaces_hourly_snapshot_for_source_report_day(
                         "revenue": 10.5,
                         "ecpm": 131.25,
                         "source_run_id": 900,
+                        "is_finalized": True,
                     }
                 ]
             },
@@ -1404,6 +1408,7 @@ def test_sync_replaces_hourly_snapshot_for_source_report_day(
                         "revenue": 10.5,
                         "ecpm": 131.25,
                         "source_run_id": 900,
+                        "is_finalized": True,
                     }
                 ]
             },
@@ -1636,8 +1641,8 @@ def test_daily_sync_writes_authoritative_rows_without_removing_existing_hourly_s
                         "instance_id": 201,
                         "instance_name": "fallback-stale-node-1",
                         "node_base_url": "https://api.example.com",
-                        "node_account_key": "fallback-stale-a1",
-                        "report_date": "2026-05-14",
+                            "node_account_key": "fallback-stale-a1",
+                            "report_date": "2026-05-14",
                         "site_count": 1,
                         "requests": 125,
                         "responses_served": 100,
@@ -1645,7 +1650,8 @@ def test_daily_sync_writes_authoritative_rows_without_removing_existing_hourly_s
                         "clicks": 5,
                         "revenue": 10.5,
                         "ecpm": 131.25,
-                        "source_run_id": 900,
+                            "source_run_id": 900,
+                            "is_finalized": True,
                     }
                 ]
             },
@@ -1657,9 +1663,10 @@ def test_daily_sync_writes_authoritative_rows_without_removing_existing_hourly_s
                         "instance_id": 201,
                         "instance_name": "fallback-stale-node-1",
                         "node_base_url": "https://api.example.com",
-                        "node_account_key": "fallback-stale-a1",
-                        "report_date": "2026-05-14",
-                        "site_name": "fallback-stale.example.com",
+                            "node_account_key": "fallback-stale-a1",
+                            "report_date": "2026-05-14",
+                            "site_name": "fallback-stale.example.com",
+                            "is_finalized": True,
                         "requests": 125,
                         "responses_served": 100,
                         "impressions": 80,
@@ -1868,9 +1875,10 @@ def test_sync_preserves_existing_hourly_snapshot_and_writes_daily_when_hourly_up
                         "instance_id": 201,
                         "instance_name": "preserve-hourly-node-1",
                         "node_base_url": "https://api.example.com",
-                        "node_account_key": "preserve-hourly-a1",
-                        "report_date": "2026-05-14",
-                        "site_count": 1,
+                            "node_account_key": "preserve-hourly-a1",
+                            "report_date": "2026-05-14",
+                            "site_count": 1,
+                            "is_finalized": True,
                         "requests": 125,
                         "responses_served": 100,
                         "impressions": 80,
@@ -1889,9 +1897,10 @@ def test_sync_preserves_existing_hourly_snapshot_and_writes_daily_when_hourly_up
                         "instance_id": 201,
                         "instance_name": "preserve-hourly-node-1",
                         "node_base_url": "https://api.example.com",
-                        "node_account_key": "preserve-hourly-a1",
-                        "report_date": "2026-05-14",
-                        "site_name": "preserve-hourly.example.com",
+                            "node_account_key": "preserve-hourly-a1",
+                            "report_date": "2026-05-14",
+                            "site_name": "preserve-hourly.example.com",
+                            "is_finalized": True,
                         "requests": 125,
                         "responses_served": 100,
                         "impressions": 80,
@@ -2305,6 +2314,7 @@ def test_sync_filters_resources_and_reports_by_selected_node_ids(
                     "node_account_key": "pick-a1", "report_date": "2026-05-14",
                     "requests": 99, "responses_served": 90, "impressions": 80,
                     "clicks": 7, "revenue": 12.5, "ecpm": 156.25, "source_run_id": 990,
+                    "is_finalized": True,
                 }]
             },
             "/reports/site-daily": {
@@ -2312,7 +2322,7 @@ def test_sync_filters_resources_and_reports_by_selected_node_ids(
                     "node_account_key": "pick-a1", "site_name": "pick-a1.example.com",
                     "report_date": "2026-05-14", "requests": 99, "responses_served": 90,
                     "impressions": 80, "clicks": 7, "revenue": 12.5,
-                    "ecpm": 156.25, "source_run_id": 990,
+                    "ecpm": 156.25, "source_run_id": 990, "is_finalized": True,
                 }]
             },
         }
@@ -2433,7 +2443,7 @@ def _seed_authoritative_daily_node(db_session: Session) -> tuple[ManagedAccount,
     return account, node
 
 
-def test_authoritative_daily_sync_skips_before_account_local_0200(
+def test_authoritative_daily_sync_skips_before_account_local_0500(
     db_session: Session,
     seeded_super_user,
     monkeypatch,
@@ -2446,14 +2456,14 @@ def test_authoritative_daily_sync_skips_before_account_local_0200(
         actor=seeded_super_user,
         node_id=node.id,
         report_date=date(2026, 5, 14),
-        now=datetime(2026, 5, 15, 8, 59, tzinfo=timezone.utc),
+        now=datetime(2026, 5, 15, 11, 59, tzinfo=timezone.utc),
     )
 
     assert result == {"status": "skipped", "reason": "not_ready", "job_id": None}
     assert db_session.query(SyncJob).count() == 0
 
 
-def test_authoritative_daily_sync_runs_at_account_local_0200(
+def test_authoritative_daily_sync_runs_at_account_local_0500(
     db_session: Session,
     seeded_super_user,
     monkeypatch,
@@ -2473,7 +2483,7 @@ def test_authoritative_daily_sync_runs_at_account_local_0200(
         actor=seeded_super_user,
         node_id=node.id,
         report_date=date(2026, 5, 14),
-        now=datetime(2026, 5, 15, 9, 0, tzinfo=timezone.utc),
+        now=datetime(2026, 5, 15, 12, 0, tzinfo=timezone.utc),
     )
 
     assert result == {"status": "success", "reason": None, "job_id": 42}
@@ -2490,8 +2500,8 @@ def test_authoritative_daily_sync_skips_existing_daily_and_active_job(
 ) -> None:
     account, node = _seed_authoritative_daily_node(db_session)
     monkeypatch.setattr(sync_service, "_configured_gray_node_keys", lambda: {"daily-a1"})
-    now = datetime(2026, 5, 15, 9, 0, tzinfo=timezone.utc)
-    db_session.add(AccountDailyReport(account_id=account.id, report_date=date(2026, 5, 14)))
+    now = datetime(2026, 5, 15, 12, 0, tzinfo=timezone.utc)
+    db_session.add(AccountDailyReport(account_id=account.id, report_date=date(2026, 5, 14), is_finalized=True))
     db_session.commit()
 
     existing = sync_service.run_authoritative_daily_sync(
@@ -2531,7 +2541,7 @@ def test_authoritative_daily_sync_retries_after_failed_job_but_rejects_non_gray_
     monkeypatch,
 ) -> None:
     _, node = _seed_authoritative_daily_node(db_session)
-    now = datetime(2026, 5, 15, 9, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 15, 12, 0, tzinfo=timezone.utc)
     monkeypatch.setattr(sync_service, "_configured_gray_node_keys", lambda: set())
 
     outside = sync_service.run_authoritative_daily_sync(
@@ -2590,7 +2600,7 @@ def test_authoritative_daily_sync_serializes_same_node_and_date(
         if call_number == 1:
             first_started.set()
             assert release_first.wait(timeout=5)
-            db.add(AccountDailyReport(account_id=account.id, report_date=date(2026, 5, 14)))
+            db.add(AccountDailyReport(account_id=account.id, report_date=date(2026, 5, 14), is_finalized=True))
             db.commit()
         return type("CompletedJob", (), {"id": 40 + call_number, "status": "success"})()
 
@@ -2604,7 +2614,7 @@ def test_authoritative_daily_sync_serializes_same_node_and_date(
                 actor=seeded_super_user,
                 node_id=node.id,
                 report_date=date(2026, 5, 14),
-                now=datetime(2026, 5, 15, 9, 0, tzinfo=timezone.utc),
+                    now=datetime(2026, 5, 15, 12, 0, tzinfo=timezone.utc),
             )
         finally:
             session.close()
@@ -2662,6 +2672,7 @@ def test_daily_sync_holds_shared_lock_only_around_each_report_request() -> None:
     assert "import fcntl" in script
     assert "fcntl.flock(lock_file, fcntl.LOCK_EX)" in script
     assert "fcntl.flock(lock_file, fcntl.LOCK_UN)" in script
+    assert "time(5, 0)" in script
 
 
 def test_hourly_sync_bootstraps_resources_before_resolving_node_ids() -> None:

@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from pydantic import BaseModel
+
+
+class DailyDimensionRow(BaseModel):
+    account_id: int
+    account_name: str
+    site_id: int | None = None
+    site_name: str | None = None
+    report_date: date
+    ad_country_code: str
+    ad_country_name: str
+    ad_slot_id: str
+    ad_slot_name: str
+    requests: int
+    responses_served: int
+    impressions: int
+    clicks: int
+    revenue: Decimal
+    ecpm: Decimal
+    coverage_rate: Decimal
+    click_through_rate: Decimal
+    impression_rate: Decimal
+    coverage_hours: int
+    expected_hours: int
+    is_complete: bool
+    currency: str
+    data_source: str
+
+
+class DailyDimensionListResponse(BaseModel):
+    items: list[DailyDimensionRow]
+    dimension_data_available: bool
+    available_from: date

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from threading import Lock
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.audit.service import record_audit_log
 from app.config import get_settings
 from app.models.account_daily_report import AccountDailyReport
+from app.models.account_daily_dimension_report import AccountDailyDimensionReport
 from app.models.account_hourly_report import AccountHourlyReport
 from app.models.link_daily_report import LinkDailyReport
 from app.models.managed_account import ManagedAccount
@@ -21,6 +23,7 @@ from app.models.managed_link import ManagedLink
 from app.models.managed_node import ManagedNode
 from app.models.managed_site import ManagedSite
 from app.models.site_daily_report import SiteDailyReport
+from app.models.site_daily_dimension_report import SiteDailyDimensionReport
 from app.models.site_hourly_report import SiteHourlyReport
 from app.models.sync_job import SyncJob
 from app.models.sync_job_item import SyncJobItem
@@ -73,6 +76,42 @@ def _fetch_json(path: str, *, params: dict[str, str] | None = None) -> dict[str,
     except httpx.RequestError:
         raise RuntimeError("mid-platform request failed") from None
     return response.json()
+
+
+@dataclass(frozen=True)
+class DimensionPageResult:
+    items: list[dict[str, object]]
+    dimension_data_available: bool
+    available_from: date | None
+
+
+def _finalized_report_rows(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    return [row for row in rows if row.get("is_finalized") is True]
+
+
+def _fetch_paginated_dimension_rows(path: str, *, params: dict[str, str]) -> DimensionPageResult:
+    items: list[dict[str, object]] = []
+    page = 1
+    available = True
+    available_from: date | None = None
+    while True:
+        payload = _fetch_json(path, params={**params, "page": str(page), "page_size": "500"})
+        available = bool(payload.get("dimension_data_available", True))
+        raw_available_from = payload.get("available_from")
+        if raw_available_from:
+            available_from = date.fromisoformat(str(raw_available_from))
+        page_items = list(payload.get("items", []))
+        items.extend(page_items)
+        total = int(payload.get("total", len(items)))
+        response_page_size = max(1, int(payload.get("page_size", 500)))
+        if page * response_page_size >= total or not page_items:
+            break
+        page += 1
+    return DimensionPageResult(
+        items=items,
+        dimension_data_available=available,
+        available_from=available_from,
+    )
 
 
 def _iter_dates(start_date: date, end_date: date) -> Iterable[date]:
@@ -404,6 +443,40 @@ def _fetch_report_rows(
     return _fetch_json(path, params=params).get("items", [])
 
 
+DIMENSION_DATA_AVAILABLE_FROM = date(2026, 8, 2)
+
+
+def _fetch_dimension_rows_for_nodes(
+    path: str,
+    *,
+    report_date: date,
+    selected_node_keys: set[str] | None,
+) -> DimensionPageResult:
+    node_rows = _fetch_json("/api/v1/operator/mid-platform/resources/nodes").get("items", [])
+    account_nodes: dict[int, str] = {}
+    for row in node_rows:
+        node_key = str(row["node_account_key"])
+        if selected_node_keys is not None and node_key not in selected_node_keys:
+            continue
+        account_nodes[int(row["account_id"])] = node_key
+
+    all_items: list[dict[str, object]] = []
+    available = True
+    available_from: date | None = None
+    for account_id, node_key in sorted(account_nodes.items()):
+        result = _fetch_paginated_dimension_rows(
+            path,
+            params={"report_date": report_date.isoformat(), "account_id": str(account_id)},
+        )
+        available = available and result.dimension_data_available
+        available_from = result.available_from or available_from
+        for raw_row in result.items:
+            row = dict(raw_row)
+            row.setdefault("node_account_key", node_key)
+            all_items.append(row)
+    return DimensionPageResult(all_items, available, available_from)
+
+
 def nodes_by_key_by_id(db: Session, node_id: int) -> ManagedNode:
     return db.query(ManagedNode).filter(ManagedNode.id == node_id).one()
 
@@ -461,6 +534,7 @@ def _upsert_account_daily(db: Session, *, account: ManagedAccount, row: dict[str
     report.revenue = Decimal(str(row["revenue"])).quantize(Decimal("0.000001"))
     report.ecpm = Decimal(str(row["ecpm"])).quantize(Decimal("0.000001"))
     report.source_run_id = int(row["source_run_id"]) if row.get("source_run_id") is not None else None
+    report.is_finalized = row.get("is_finalized") is True
     report.synced_at = utcnow()
 
 
@@ -521,7 +595,96 @@ def _upsert_site_daily(
     report.revenue = Decimal(str(row["revenue"])).quantize(Decimal("0.000001"))
     report.ecpm = Decimal(str(row["ecpm"])).quantize(Decimal("0.000001"))
     report.source_run_id = int(row["source_run_id"]) if row.get("source_run_id") is not None else None
+    report.is_finalized = row.get("is_finalized") is True
     report.synced_at = utcnow()
+
+
+def _set_dimension_metrics(report: object, row: dict[str, object]) -> None:
+    report.ad_country_name = _normalize_dimension(row.get("ad_country_name"))
+    report.ad_slot_name = _normalize_dimension(row.get("ad_slot_name"))
+    report.requests = int(row.get("requests") or 0)
+    report.responses_served = int(row.get("responses_served") or 0)
+    report.impressions = int(row.get("impressions") or 0)
+    report.clicks = int(row.get("clicks") or 0)
+    report.revenue = Decimal(str(row.get("revenue") or 0)).quantize(Decimal("0.000001"))
+    report.ecpm = Decimal(str(row.get("ecpm") or 0)).quantize(Decimal("0.000001"))
+    report.coverage_rate = Decimal(str(row.get("coverage_rate") or 0)).quantize(Decimal("0.000000001"))
+    report.click_through_rate = Decimal(str(row.get("click_through_rate") or 0)).quantize(Decimal("0.000000001"))
+    report.impression_rate = Decimal(str(row.get("impression_rate") or 0)).quantize(Decimal("0.000000001"))
+    report.coverage_hours = int(row.get("coverage_hours") or 0)
+    report.expected_hours = int(row.get("expected_hours") or 0)
+    report.is_complete = bool(row.get("is_complete", False))
+    report.synced_at = utcnow()
+
+
+def _upsert_account_daily_dimension(
+    db: Session,
+    *,
+    account: ManagedAccount,
+    row: dict[str, object],
+) -> None:
+    report_date = date.fromisoformat(str(row["report_date"]))
+    country_code = _normalize_dimension(row.get("ad_country_code"))
+    slot_id = _normalize_dimension(row.get("ad_slot_id"))
+    source_kind = str(row.get("source_kind") or "authoritative_daily")
+    report = (
+        db.query(AccountDailyDimensionReport)
+        .filter(
+            AccountDailyDimensionReport.account_id == account.id,
+            AccountDailyDimensionReport.report_date == report_date,
+            AccountDailyDimensionReport.ad_country_code == country_code,
+            AccountDailyDimensionReport.ad_slot_id == slot_id,
+            AccountDailyDimensionReport.source_kind == source_kind,
+        )
+        .first()
+    )
+    if report is None:
+        report = AccountDailyDimensionReport(
+            account_id=account.id,
+            report_date=report_date,
+            ad_country_code=country_code,
+            ad_slot_id=slot_id,
+            source_kind=source_kind,
+        )
+        db.add(report)
+    _set_dimension_metrics(report, row)
+
+
+def _upsert_site_daily_dimension(
+    db: Session,
+    *,
+    account: ManagedAccount,
+    node: ManagedNode,
+    site: ManagedSite,
+    row: dict[str, object],
+) -> None:
+    report_date = date.fromisoformat(str(row["report_date"]))
+    country_code = _normalize_dimension(row.get("ad_country_code"))
+    slot_id = _normalize_dimension(row.get("ad_slot_id"))
+    source_kind = str(row.get("source_kind") or "authoritative_daily")
+    report = (
+        db.query(SiteDailyDimensionReport)
+        .filter(
+            SiteDailyDimensionReport.site_id == site.id,
+            SiteDailyDimensionReport.report_date == report_date,
+            SiteDailyDimensionReport.ad_country_code == country_code,
+            SiteDailyDimensionReport.ad_slot_id == slot_id,
+            SiteDailyDimensionReport.source_kind == source_kind,
+        )
+        .first()
+    )
+    if report is None:
+        report = SiteDailyDimensionReport(
+            account_id=account.id,
+            node_id=node.id,
+            site_id=site.id,
+            report_date=report_date,
+            ad_country_code=country_code,
+            ad_slot_id=slot_id,
+            source_kind=source_kind,
+        )
+        db.add(report)
+    _set_dimension_metrics(report, row)
 
 
 def _upsert_link_daily(
@@ -562,8 +725,20 @@ def _sync_reports_for_date(
     report_scope: str = "both",
 ) -> None:
     params = {"report_date": report_date.isoformat()}
-    account_rows = _fetch_json("/api/v1/operator/mid-platform/reports/account-hourly", params=params).get("items", []) if report_scope != "daily" else []
-    site_rows = _fetch_json("/api/v1/operator/mid-platform/reports/site-hourly", params=params).get("items", []) if report_scope != "daily" else []
+    if report_scope != "daily" and report_date >= DIMENSION_DATA_AVAILABLE_FROM:
+        account_rows = _fetch_dimension_rows_for_nodes(
+            "/api/v1/operator/mid-platform/reports/account-hourly-dimensions",
+            report_date=report_date,
+            selected_node_keys=selected_node_keys,
+        ).items
+        site_rows = _fetch_dimension_rows_for_nodes(
+            "/api/v1/operator/mid-platform/reports/site-hourly-dimensions",
+            report_date=report_date,
+            selected_node_keys=selected_node_keys,
+        ).items
+    else:
+        account_rows = _fetch_json("/api/v1/operator/mid-platform/reports/account-hourly", params=params).get("items", []) if report_scope != "daily" else []
+        site_rows = _fetch_json("/api/v1/operator/mid-platform/reports/site-hourly", params=params).get("items", []) if report_scope != "daily" else []
     link_rows = _fetch_json("/api/v1/operator/mid-platform/reports/link-daily", params=params).get("items", []) if report_scope != "hourly" else []
     gray_release_enabled = bool(_configured_gray_node_keys())
     account_daily_requested = gray_release_enabled and report_scope != "hourly"
@@ -588,6 +763,24 @@ def _sync_reports_for_date(
         if gray_release_enabled and report_scope != "hourly"
         else []
     )
+    finalized_node_keys = {
+        str(row["node_account_key"])
+        for row in account_daily_rows
+        if row.get("is_finalized") is True
+    }
+    account_daily_dimension_result = DimensionPageResult([], True, None)
+    site_daily_dimension_result = DimensionPageResult([], True, None)
+    if report_scope != "hourly" and finalized_node_keys and report_date >= DIMENSION_DATA_AVAILABLE_FROM:
+        account_daily_dimension_result = _fetch_dimension_rows_for_nodes(
+            "/api/v1/operator/mid-platform/reports/account-daily-dimensions",
+            report_date=report_date,
+            selected_node_keys=finalized_node_keys,
+        )
+        site_daily_dimension_result = _fetch_dimension_rows_for_nodes(
+            "/api/v1/operator/mid-platform/reports/site-daily-dimensions",
+            report_date=report_date,
+            selected_node_keys=finalized_node_keys,
+        )
     account_hourly_available = _account_hourly_available(db)
     site_hourly_available = _site_hourly_available(db)
 
@@ -597,6 +790,9 @@ def _sync_reports_for_date(
         link_rows = [row for row in link_rows if str(row["node_account_key"]) in selected_node_keys]
         account_daily_rows = [row for row in account_daily_rows if str(row["node_account_key"]) in selected_node_keys]
         site_daily_rows = [row for row in site_daily_rows if str(row["node_account_key"]) in selected_node_keys]
+
+    account_daily_rows = _finalized_report_rows(account_daily_rows)
+    site_daily_rows = _finalized_report_rows(site_daily_rows)
 
     accounts_by_key = {row.external_account_key: row for row in db.query(ManagedAccount).all()}
     nodes_by_key = {row.node_account_key: row for row in db.query(ManagedNode).all()}
@@ -626,11 +822,25 @@ def _sync_reports_for_date(
             account_daily_rows = _fetch_json("/api/v1/operator/mid-platform/reports/account-daily", params=params).get("items", [])
             if selected_node_keys is not None:
                 account_daily_rows = [row for row in account_daily_rows if str(row["node_account_key"]) in selected_node_keys]
+            account_daily_rows = _finalized_report_rows(account_daily_rows)
         if account_daily_requested:
             for row in account_daily_rows:
                 account = accounts_by_key[str(row["node_account_key"])]
                 _upsert_account_daily(db, account=account, row=row)
             db.add(SyncJobItem(sync_job_id=job.id, resource_type="account_daily", resource_date=report_date, status="success"))
+
+            if finalized_node_keys and account_daily_dimension_result.dimension_data_available:
+                finalized_account_ids = {
+                    accounts_by_key[key].id for key in finalized_node_keys if key in accounts_by_key
+                }
+                db.query(AccountDailyDimensionReport).filter(
+                    AccountDailyDimensionReport.account_id.in_(finalized_account_ids),
+                    AccountDailyDimensionReport.report_date == report_date,
+                ).delete(synchronize_session=False)
+                for row in account_daily_dimension_result.items:
+                    account = accounts_by_key[str(row["node_account_key"])]
+                    _upsert_account_daily_dimension(db, account=account, row=row)
+                db.add(SyncJobItem(sync_job_id=job.id, resource_type="account_daily_dimensions", resource_date=report_date, status="success"))
 
     if site_rows and site_hourly_available:
         resolved_site_rows: list[tuple[ManagedAccount, ManagedNode, ManagedSite, dict[str, object]]] = []
@@ -664,6 +874,7 @@ def _sync_reports_for_date(
             site_daily_rows = _fetch_json("/api/v1/operator/mid-platform/reports/site-daily", params=params).get("items", [])
             if selected_node_keys is not None:
                 site_daily_rows = [row for row in site_daily_rows if str(row["node_account_key"]) in selected_node_keys]
+            site_daily_rows = _finalized_report_rows(site_daily_rows)
         if site_daily_requested:
             for row in site_daily_rows:
                 account = accounts_by_key[str(row["node_account_key"])]
@@ -677,6 +888,27 @@ def _sync_reports_for_date(
                 )
                 _upsert_site_daily(db, account=account, node=node, site=site, row=row)
             db.add(SyncJobItem(sync_job_id=job.id, resource_type="site_daily", resource_date=report_date, status="success"))
+
+            if finalized_node_keys and site_daily_dimension_result.dimension_data_available:
+                finalized_account_ids = {
+                    accounts_by_key[key].id for key in finalized_node_keys if key in accounts_by_key
+                }
+                db.query(SiteDailyDimensionReport).filter(
+                    SiteDailyDimensionReport.account_id.in_(finalized_account_ids),
+                    SiteDailyDimensionReport.report_date == report_date,
+                ).delete(synchronize_session=False)
+                for row in site_daily_dimension_result.items:
+                    account = accounts_by_key[str(row["node_account_key"])]
+                    node = nodes_by_key[str(row["node_account_key"])]
+                    site = _ensure_site_for_report_row(
+                        db,
+                        account=account,
+                        node=node,
+                        sites_by_key=sites_by_key,
+                        row=row,
+                    )
+                    _upsert_site_daily_dimension(db, account=account, node=node, site=site, row=row)
+                db.add(SyncJobItem(sync_job_id=job.id, resource_type="site_daily_dimensions", resource_date=report_date, status="success"))
 
     if report_scope != "hourly":
         for row in link_rows:
@@ -817,6 +1049,7 @@ def _run_authoritative_daily_sync_locked(
         .filter(
             AccountDailyReport.account_id == account.id,
             AccountDailyReport.report_date == report_date,
+            AccountDailyReport.is_finalized.is_(True),
         )
         .first()
     )
@@ -889,7 +1122,7 @@ def run_authoritative_daily_sync(
 
     ready_at = datetime.combine(
         report_date + timedelta(days=1),
-        time(2, 0),
+        time(5, 0),
         tzinfo=account_timezone,
     ).astimezone(timezone.utc)
     if effective_now < ready_at:

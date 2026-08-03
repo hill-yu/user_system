@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+from datetime import date
+
+from sqlalchemy.orm import Session
+
+from app.models.account_daily_dimension_report import AccountDailyDimensionReport
+from app.models.site_daily_dimension_report import SiteDailyDimensionReport
+from app.sync import service as sync_service
+
+
+def test_only_finalized_rows_are_consumable() -> None:
+    rows = [
+        {"account_id": 1, "is_finalized": True},
+        {"account_id": 2, "is_finalized": False},
+        {"account_id": 3},
+    ]
+
+    assert sync_service._finalized_report_rows(rows) == [rows[0]]
+
+
+def test_fetch_paginated_dimension_rows_reads_every_page(monkeypatch) -> None:
+    calls: list[dict[str, str]] = []
+
+    def fake_fetch(path: str, *, params: dict[str, str]):
+        calls.append(params)
+        page = int(params["page"])
+        return {
+            "dimension_data_available": True,
+            "page": page,
+            "page_size": 2,
+            "total": 3,
+            "items": [{"id": 1}, {"id": 2}] if page == 1 else [{"id": 3}],
+        }
+
+    monkeypatch.setattr(sync_service, "_fetch_json", fake_fetch)
+
+    result = sync_service._fetch_paginated_dimension_rows(
+        "/reports/account-hourly-dimensions",
+        params={"report_date": "2026-08-02", "account_id": "1"},
+    )
+
+    assert result.items == [{"id": 1}, {"id": 2}, {"id": 3}]
+    assert result.dimension_data_available is True
+    assert [call["page"] for call in calls] == ["1", "2"]
+    assert all(call["page_size"] == "500" for call in calls)
+
+
+def test_fetch_paginated_dimension_rows_preserves_historical_unavailable(monkeypatch) -> None:
+    monkeypatch.setattr(
+        sync_service,
+        "_fetch_json",
+        lambda *args, **kwargs: {
+            "dimension_data_available": False,
+            "available_from": "2026-08-02",
+            "page": 1,
+            "page_size": 500,
+            "total": 0,
+            "items": [],
+        },
+    )
+
+    result = sync_service._fetch_paginated_dimension_rows("/dimensions", params={"report_date": "2026-08-01"})
+
+    assert result.items == []
+    assert result.dimension_data_available is False
+    assert result.available_from == date(2026, 8, 2)
+
+
+def test_daily_dimension_models_keep_stable_unique_keys(
+    db_session: Session,
+    seeded_resources: dict[str, object],
+) -> None:
+    account = seeded_resources["account"]
+    node = seeded_resources["node"]
+    site = seeded_resources["site"]
+    account_row = AccountDailyDimensionReport(
+        account_id=account.id,
+        report_date=date(2026, 8, 2),
+        ad_country_code="US",
+        ad_slot_id="slot-1",
+        source_kind="authoritative_daily",
+    )
+    site_row = SiteDailyDimensionReport(
+        account_id=account.id,
+        node_id=node.id,
+        site_id=site.id,
+        report_date=date(2026, 8, 2),
+        ad_country_code="US",
+        ad_slot_id="slot-1",
+        source_kind="authoritative_daily",
+    )
+    db_session.add_all([account_row, site_row])
+    db_session.commit()
+
+    assert account_row.id is not None
+    assert site_row.id is not None

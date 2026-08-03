@@ -135,9 +135,19 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-weight: 450;
   color: var(--text-muted);
   transition: background 120ms, color 120ms;
+  border-left: 2px solid transparent;
 }
 .nav-link:hover { background: rgba(255,255,255,0.04); color: var(--text-body); }
-.nav-link.active { background: rgba(255,255,255,0.06); color: var(--text-primary); }
+.nav-link.active { background: rgba(255,255,255,0.06); color: var(--text-primary); border-left-color: var(--accent); }
+
+.nav-section-label {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+  padding: var(--space-3) 12px var(--space-1);
+}
 
 .sidebar-footer {
   margin-top: var(--space-4);
@@ -184,6 +194,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-2xl);
   padding: var(--space-5);
+  transition: border-color 150ms ease;
+}
+.section-card:hover, .token-panel:hover {
+  border-color: var(--border-standard);
 }
 
 .section-card-header h2 {
@@ -210,6 +224,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  transition: border-color 150ms ease, background 150ms ease, transform 150ms ease;
+  cursor: default;
+}
+.stat-card:hover {
+  border-color: var(--border-standard);
+  background: var(--surface-hover);
+  transform: translateY(-1px);
 }
 
 .stat-label {
@@ -319,25 +340,18 @@ select.field-control {
   padding-right: 28px;
 }
 
-/* Fix dark-theme dropdown options on Windows/macOS */
-select.field-control option {
-  background: #1a1b1e;
-  color: #c5c9d2;
-}
-
-/* Override browser-default select styling on all platforms */
-select.field-control,
-select.field-control:focus,
-select.field-control:active {
-  background-color: rgba(255,255,255,0.03);
-}
-
-.field-hint { font-size: 11px; color: var(--text-subtle); margin-top: 2px; }
-/* ── Global select option dark theme fix ──────────────────── */
+/* ── Dropdown dark-theme fix (Windows/macOS OS-native renderer) ── */
 select option {
   background: #1a1b1e;
   color: #c5c9d2;
 }
+select.field-control,
+select.field-control:focus,
+select.field-control:active {
+  background-color: var(--surface-input);
+}
+
+.field-hint { font-size: 11px; color: var(--text-subtle); margin-top: 2px; }
 
 
 .readonly-control {
@@ -378,6 +392,10 @@ select option {
   letter-spacing: 0.04em;
   color: var(--text-subtle);
   border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-card);
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 
 .data-table tbody td {
@@ -387,7 +405,10 @@ select option {
 }
 
 .data-table tbody tr:hover td {
-  background: rgba(255,255,255,0.02);
+  background: rgba(255,255,255,0.03);
+}
+.data-table tbody tr {
+  transition: background 100ms ease;
 }
 
 .empty-cell {
@@ -511,6 +532,30 @@ select option {
   animation: spin 0.6s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Skeleton Loading ────────────────────────────────────── */
+.skeleton {
+  background: linear-gradient(90deg, var(--surface-hover) 25%, rgba(255,255,255,0.04) 50%, var(--surface-hover) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+  border-radius: var(--radius-md);
+}
+@keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+.skeleton-text { height: 14px; width: 60%; }
+.skeleton-text-short { height: 14px; width: 30%; }
+.skeleton-value { height: 32px; width: 80px; }
+
+/* ── Focus ring (accessibility) ─────────────────────────── */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+button:focus-visible, a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
 /* ── Misc ──────────────────────────────────────────────────── */
 .success-note {

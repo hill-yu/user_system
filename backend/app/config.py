@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     sql_echo: bool = False
     mid_platform_base_url: str = "http://127.0.0.1:8000"
     mid_platform_operator_token: SecretStr = SecretStr("")
+    nowmobi_api_base_url: str = "https://crm.nowmobi.top"
+    nowmobi_api_key: SecretStr = SecretStr("")
+    nowmobi_uid: str = ""
+    nowmobi_source_currency: str = "USD"
     session_ttl_hours: int = 24
     report_gray_node_keys: str = ""
 
